@@ -138,11 +138,45 @@ enum SQLRuntime {
                     _ = try statement.execute()
                 }
             } catch {
-                throw RuntimeError.executionFailed(error.localizedDescription)
+                throw RuntimeError.executionFailed(Self.errorMessage(error))
             }
+
         }
         return lastRows.map { normalizedResult($0, mapping: mapping) } ??
             .object(["rows": .array([.object(["statement": .string("completed")])])])
+    }
+
+    private static func errorMessage(_ error: Error) -> String {
+        guard let databaseError = error as? DatabaseError else {
+            return error.localizedDescription
+        }
+        let reason: String?
+        switch databaseError {
+        case .appenderFailedToAppendItem(let message),
+             .appenderFailedToEndRow(let message),
+             .appenderFailedToFlush(let message),
+             .appenderFailedToInitialize(let message),
+             .connectionQueryError(let message),
+             .databaseFailedToInitialize(let message),
+             .preparedStatementFailedToInitialize(let message),
+             .preparedStatementFailedToBindParameter(let message),
+             .preparedStatementQueryError(let message):
+            reason = message
+        case .connectionFailedToInitialize:
+            reason = "DuckDB could not open a connection."
+        case .configurationFailedToSetFlag:
+            reason = "DuckDB rejected a database configuration option."
+        case .decimalUnrepresentable:
+            reason = "A decimal value cannot be represented by DuckDB."
+        case .valueNotFound(let type):
+            reason = "DuckDB returned no value of type \(type)."
+        case .typeMismatch(let type):
+            reason = "DuckDB value has an incompatible type \(type)."
+        }
+        if let reason = reason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
+            return reason
+        }
+        return String(reflecting: databaseError)
     }
 
     static func container(from value: JSONValue) throws -> NrdbResultContainer {

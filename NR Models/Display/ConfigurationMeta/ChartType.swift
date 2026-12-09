@@ -30,7 +30,9 @@ enum ChartType : String, CaseIterable, AppEnum {
         } else if resultContainer.isTimeseries {
             return [ .line, .table, .plot, .bar ]
         } else if resultContainer.isEvents {
-            return [ .table, .line, .plot ]
+            return resultContainer.isSQL && !resultContainer.numberFieldNames.isEmpty
+                ? [ .line, .plot, .table ]
+                : [ .table, .line, .plot ]
         } else if resultContainer.isComparable {
             return [ .billboard, .line, .table ]
         } else {

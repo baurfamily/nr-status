@@ -5,6 +5,48 @@ import Testing
 
 @Suite(.serialized)
 struct SQLRuntimeTests {
+    @Test func reportsDuckDBBinderMessageForInvalidColumns() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try "timestamp,value\n2026-01-01,1\n".write(
+            to: folder.appendingPathComponent("table.csv"), atomically: true, encoding: .utf8
+        )
+        do {
+            _ = try SQLRuntime.run(
+                "SELECT duration FROM 'table.csv'",
+                results: [],
+                config: NrqlConnection(),
+                workingDirectory: folder,
+                timeout: 30
+            )
+            Issue.record("Expected an invalid column error")
+        } catch {
+            let message = error.localizedDescription
+            #expect(message.contains("duration"))
+            #expect(message.contains("Candidate bindings"))
+            #expect(!message.contains("DuckDBDatabaseError error 6"))
+        }
+
+    }
+
+    @Test func timeAndNumericSQLResultOffersLineChartFirst() throws {
+        let value = JSONValue.object([
+            "rows": .array([
+                .object([
+                    "timestamp": .number(1_700_000_000),
+                    "duration": .number(0.5),
+                ]),
+            ]),
+            "facets": .array([]),
+        ])
+        let result = SQLResult(value: value)
+        let container = result.resultContainer()
+        #expect(!result.shouldDefaultToTable)
+        #expect(ChartType.cases(for: container).first == .line)
+    }
+
     @Test func sqlFenceRoundTrips() throws {
         let source = NrqlCellKind.sql.wrap("SELECT 1")
         #expect(NrqlCellKind.detect(in: source) == .sql)

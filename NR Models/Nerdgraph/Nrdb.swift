@@ -21,6 +21,7 @@ struct NrdbResultContainer : Decodable {
     var results: NrdbResults
     var metadata: NrdbMetadata
     var forcesTable = false
+    var isSQL = false
     
     static var empty: NrdbResultContainer {
         return .init()
@@ -111,7 +112,8 @@ struct NrdbResultContainer : Decodable {
             return NrdbResults.Datum(fields: fields)
         })
         self.metadata = NrdbMetadata(timeWindow: nil, facets: facets)
-        self.forcesTable = columnCount > 8 || rows.count > 2_000
+        self.forcesTable = columnCount > 8
+        self.isSQL = true
     }
     
     // need to "manually" decode so we can use different types for the results

@@ -10,7 +10,7 @@ import LanguageSupport
 /// Gives the code editor completions: NRQL for query cells (and Lua inside their `{{ }}`),
 /// or Lua for script cells. One instance serves one cell.
 final class NrqlLanguageService: LanguageService {
-    enum Language { case nrql, lua, config, graphql, variables }
+    enum Language { case nrql, lua, sql, config, graphql, variables }
 
     private let metadata: NrqlMetadataProviding?
     private let language: Language
@@ -87,6 +87,8 @@ final class NrqlLanguageService: LanguageService {
         switch language {
         case .lua:
             retrigger = text == "."
+        case .sql:
+            retrigger = text == "." || [" ", ",", "("].contains(text)
         case .variables:
             retrigger = text == "." && LuaCompletion.interpolationStart(in: source, at: next) != nil
         case .graphql:
@@ -130,6 +132,18 @@ final class NrqlLanguageService: LanguageService {
         case .lua:
             let scope = await currentScope()
             (items, range) = LuaCompletion.items(text: text, location: location, scope: scope)
+        case .sql:
+            let scope = await currentScope()
+            if let start = LuaCompletion.interpolationStart(in: text, at: location) {
+                let expression = (text as NSString).substring(from: start)
+                let found = LuaCompletion.items(
+                    text: expression, location: location - start, scope: scope, isExpression: true
+                )
+                items = found.items
+                range = NSRange(location: found.range.location + start, length: found.range.length)
+            } else {
+                (items, range) = SQLCompletion.items(text: text, location: location, scope: scope)
+            }
         case .variables:
             guard let start = LuaCompletion.interpolationStart(in: text, at: location) else { return .none }
             let scope = await currentScope()

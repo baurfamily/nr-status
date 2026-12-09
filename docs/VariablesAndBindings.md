@@ -8,6 +8,7 @@ Keep document data, result bindings, and GraphQL request variables distinct:
 |---|---|---|
 | Document data | A `bindings` array in frontmatter | `config.name` |
 | Cell result binding | `var: name` inside `cell_config` | `results.name` |
+| SQL result table | A tabular `var: name` | `FROM name` in a SQL cell |
 | GraphQL binding | A `bindings` array in `cell_config` | `results.name` |
 | GraphQL request variable | JSON in a `variables` fence | `$name` in the GraphQL operation |
 
@@ -49,7 +50,7 @@ Each Lua evaluation gets its own snapshot; mutating it does not edit the documen
 
 ## Bind a cell's result
 
-For NRQL and Lua, set one `var: name`:
+For NRQL, Lua, and SQL, set one `var: name`:
 
 ````text
 ```cell_config
@@ -94,6 +95,11 @@ interpolation values and limitations.
 Markdown uses the same text expansion, including headings:
 `# {{ config.heading }}`. It updates from available results/configuration
 without automatically running a query or changing the saved source.
+
+In SQL, `{{ expression }}` is a prepared parameter rather than text. Use
+`${ expression }` only when a validated raw identifier or path is required;
+accepted characters are letters, digits, spaces, `_`, `-`, `.`, and `/`.
+Other SQL result tables are available directly by name in `FROM`.
 
 ## GraphQL input variables
 

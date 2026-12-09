@@ -46,7 +46,16 @@ enum NrqlDependencies {
     /// The cells whose results `cell` reads.
     static func dependencies(of cell: NrqlCell, in cells: [NrqlCell]) -> [NrqlCell] {
         var seen = Set<NrqlCell.ID>()
-        return referencedNames(by: cell).sorted().compactMap { name in
+        let references = referencedNames(by: cell)
+        let tableNames: Set<String>
+        if cell.kind == .sql {
+            tableNames = Set(cells.flatMap(\.query.resultNames).filter { name in
+                SQLSyntax.references(name, in: cell.query.nrql)
+            })
+        } else {
+            tableNames = []
+        }
+        return references.union(tableNames).sorted().compactMap { name in
             guard let source = cells.first(where: {
                 $0.id != cell.id && ($0.query.resultNames.contains(name)
                     || $0.query.loadedBindings?.contains(where: { $0.name == name }) == true)

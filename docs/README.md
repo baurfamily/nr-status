@@ -23,6 +23,7 @@
 | [NRQL](cells/NRQL.md) | New Relic data queries and charts |
 | [GraphQL / Nerdgraph](cells/GraphQL.md) | NerdGraph operations, JSON variables, and extracted bindings |
 | [Lua](cells/Lua.md) | Transform earlier results or create local data |
+| [SQL](cells/SQL.md) | Query local files and workbook results with DuckDB |
 
 ## Examples and maintenance
 

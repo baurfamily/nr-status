@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [UI configuration guide](ConfiguringCells.md)
 
-NRQL and Lua cells share the same chart pipeline. Put these keys in the
+NRQL, Lua, and SQL cells share the same chart pipeline. Put these keys in the
 `cell_config` fence immediately before the cell.
 
 ````text
@@ -27,6 +27,12 @@ SELECT count(*) FROM Transaction TIMESERIES
 | `attributes` | A YAML list of chart-specific tokens, or a scalar separated by spaces/commas |
 | `height` | Positive whole display lines, **15 points per line**; omit or use `auto` for automatic sizing |
 | `query` | `hide` starts code collapsed and excludes it from HTML/PDF exports; omit or use `show` to include code |
+
+For SQL, numeric columns become chart values, string columns are mapped to
+facets, and the first parseable date/timestamp column becomes the time axis.
+Use the chart's field selectors to override which columns and series display.
+For a persisted mapping in SQL `cell_config`, use `x: column`, `facet: column`,
+`series: [column1, column2]`, or `value: column`.
 
 Automatic sizing is 20 lines for plots/tables and content-fit for billboards.
 An explicit billboard height reflows its tiles to fit the available area.

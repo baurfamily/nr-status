@@ -1,0 +1,67 @@
+# SQL (DuckDB) cells
+
+An `sql` fence runs DuckDB SQL locally:
+
+````text
+```cell_config
+title: Active services
+var: active
+chart: table
+```
+```sql
+SELECT service, COUNT(*) AS requests
+FROM logs
+WHERE since = {{ config.since }}
+GROUP BY service
+ORDER BY requests DESC
+```
+````
+
+## Variables
+
+`{{ expression }}` inserts a prepared-statement parameter and can use document variables or earlier
+results with the same Lua expression syntax as other cells. `${ expression }` is raw substitution for
+identifiers and paths; only letters, digits, spaces, `_`, `-`, `.`, and `/` are accepted.
+
+## Reading another result
+
+Give a tabular cell `var: name`, then use that name directly in `FROM`:
+
+```sql
+SELECT service, request_count
+FROM nrql_services
+WHERE request_count > {{ config.minimum }}
+```
+
+Dependencies are refreshed automatically. NRQL, Lua, GraphQL, and SQL cells with tabular results can
+all be registered this way.
+
+## Files
+
+Saved workbooks can read and write files inside the workbook's folder:
+
+```sql
+SELECT * FROM read_csv('data/input.csv');
+
+COPY (
+  SELECT service, request_count FROM active
+) TO 'exports/active.csv' (HEADER);
+```
+
+Paths that escape the workbook folder, network URLs, extension installation, database attachment, and
+external credentials are rejected. File access is unavailable for an untitled/unsaved workbook.
+
+## Results and charts
+
+The last statement that returns rows becomes the result. Numeric columns are chartable. String columns
+are treated as facets, and a date/timestamp string is mapped to the chart time axis. Standard chart
+selection and field controls can refine the result. Statements such as `CREATE` and `COPY` that do not
+return rows show a completion row.
+
+SQL cells are not executable in Workbook widgets.
+
+## Connections
+
+Postgres and MySQL connections are reserved for a later release. A future `connection: profile` setting
+will store secrets in Keychain and inject them at runtime; credentials will not be written to the
+workbook. In v1, external connections are rejected.

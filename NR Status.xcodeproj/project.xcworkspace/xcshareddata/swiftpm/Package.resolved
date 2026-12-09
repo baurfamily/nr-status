@@ -1,5 +1,5 @@
 {
-  "originHash" : "b3e1a629c22f4b0582118379b5f4b0792cc2967c423cfa5bb1a7a9e0c153f1b6",
+  "originHash" : "6e622fb551cca21b59993ccf95e8d81107bb6fdaa174f097a169b926e5bf48a2",
   "pins" : [
     {
       "identity" : "codeeditor",
@@ -17,6 +17,15 @@
       "state" : {
         "revision" : "2b532411ae79520b973f1647e7ed51a6678d1188",
         "version" : "0.15.3"
+      }
+    },
+    {
+      "identity" : "duckdb-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/duckdb/duckdb-swift",
+      "state" : {
+        "revision" : "9583f44fedc20a8e0b6151d2e43f6d850016712f",
+        "version" : "1.1.3"
       }
     },
     {

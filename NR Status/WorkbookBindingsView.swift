@@ -48,7 +48,7 @@ struct WorkbookBindingGroup: Identifiable {
                 } catch {
                     bindings.append(BindingResult(name: "Bindings", error: error.localizedDescription))
                 }
-            } else if cell.kind == .nrql || cell.kind == .lua, let name = cell.query.name {
+            } else if cell.kind == .nrql || cell.kind == .lua || cell.kind == .sql, let name = cell.query.name {
                 bindings = [BindingResult(
                     name: name,
                     preview: cell.query.resultContainer.map { $0.data.count == 1 ? "1 row" : "\($0.data.count) rows" }

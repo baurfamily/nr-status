@@ -125,7 +125,7 @@ struct NrqlCell: Identifiable {
 
     // comment-only cells have nothing to run
     var isRunnable: Bool {
-        guard kind == .nrql || kind == .lua || kind == .nerdgraph else { return false }
+        guard kind == .nrql || kind == .lua || kind == .sql || kind == .nerdgraph else { return false }
         let code = query.script ?? query.nrql
         return !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -138,6 +138,7 @@ struct NRQL_EditorDocument: FileDocument {
     // Document copies share the runs just as they share the cells' query objects.
     private final class Execution {
         @MainActor var tasks: [UUID: Task<Void, Never>] = [:]
+        @MainActor var workingDirectory: URL?
     }
     private let execution = Execution()
 
@@ -169,6 +170,10 @@ struct NRQL_EditorDocument: FileDocument {
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         .init(regularFileWithContents: Data(text.utf8))
+    }
+
+    @MainActor func useSourceURL(_ url: URL?) {
+        execution.workingDirectory = url?.deletingLastPathComponent()
     }
 
     var focusedCell: NrqlCell? {
@@ -450,6 +455,7 @@ struct NRQL_EditorDocument: FileDocument {
     @MainActor private func run(_ order: [NrqlCell], in all: [NrqlCell]) -> Task<Void, Never> {
         let connection = connection
         let execution = execution
+        let workingDirectory = execution.workingDirectory
         let id = UUID()
         let task = Task {
             defer { execution.tasks[id] = nil }
@@ -457,7 +463,10 @@ struct NRQL_EditorDocument: FileDocument {
                 guard !Task.isCancelled else { return }
                 do {
                     let defaults = try connection.get()
-                    await cell.query.getData(results: Self.priorResults(in: all), defaults: defaults)
+                    await cell.query.getData(
+                        results: Self.priorResults(in: all), defaults: defaults,
+                        workingDirectory: workingDirectory
+                    )
                 } catch {
                     guard !Task.isCancelled else { return }
                     cell.query.setState(.failed(error.localizedDescription))

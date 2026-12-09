@@ -109,7 +109,7 @@ struct CellConfigurationView: View {
             } else {
                 labeledField("Title", text: value("title"), identifier: "cell-configuration-title")
             }
-            if cell.kind == .nrql || cell.kind == .lua || cell.kind == .nerdgraph {
+            if cell.kind == .nrql || cell.kind == .lua || cell.kind == .sql || cell.kind == .nerdgraph {
                 labeledField(
                     cell.kind == .nerdgraph ? "Whole response variable" : "Variable binding",
                     text: value("var"), placeholder: "Result variable", identifier: "cell-result-variable"
@@ -118,7 +118,7 @@ struct CellConfigurationView: View {
             if isDocument {
                 labeledField("API Key name", text: value("api-key"), placeholder: "Default if empty")
             }
-            if isDocument || (cell.kind != .lua && cell.kind != .nerdgraph) {
+            if isDocument || (cell.kind != .lua && cell.kind != .sql && cell.kind != .nerdgraph) {
                 labeledField("Account IDs", text: value("accounts"), placeholder: "Comma separated; default if empty")
             }
             if !isDocument {

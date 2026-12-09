@@ -59,13 +59,14 @@ same configuration, variable, binding, and charting behaviour as existing cells.
   - first TIMESTAMP/DATE column -> time axis
   - VARCHAR columns -> facets
   - numeric columns -> series/values
-  - override in `cell_config`: `chart: { x: col, series: [cols], facet: col, value: col }`
+  - override in `cell_config`: `x: col`, `series: [cols]`, `facet: col`, and `value: col`
 - If the shape cannot be charted, the picker is limited to Table and the reason is shown.
 
 ## 7. File access
 - Reads (`read_csv`, `read_parquet`, `read_json`, globs) and writes (`COPY ... TO`, `EXPORT`) are confined to
-  the workbook folder via `enable_external_access=false` plus `allowed_directories`; paths are normalized
-  (`..`, symlinks) before checking.
+  the workbook folder by rewriting and validating file arguments; paths are normalized (`..`, symlinks)
+  before checking. DuckDB Swift 1.1 has no `allowed_directories` option, so confinement is enforced by the
+  workbook runtime rather than by a DuckDB directory setting.
 - `INSTALL`/`LOAD`, `ATTACH` outside the folder, and network access are disabled.
 - Unsaved workbooks (no folder): file access disabled with an explanatory error.
 - Sandbox entitlements are best-effort: not a blocker (not targeting App Store distribution).

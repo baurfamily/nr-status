@@ -20,6 +20,7 @@
 		BA0000020000000000000001 /* Yams in Frameworks */ = {isa = PBXBuildFile; productRef = BA0000020000000000000004 /* Yams */; };
 		BA0000020000000000000002 /* Yams in Frameworks */ = {isa = PBXBuildFile; productRef = BA0000020000000000000004 /* Yams */; };
 		BA0000020000000000000003 /* Yams in Frameworks */ = {isa = PBXBuildFile; productRef = BA0000020000000000000004 /* Yams */; };
+		BA0000030000000000000001 /* DuckDB in Frameworks */ = {isa = PBXBuildFile; productRef = BA0000030000000000000004 /* DuckDB */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -213,6 +214,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BA0000020000000000000001 /* Yams in Frameworks */,
+				BA0000030000000000000001 /* DuckDB in Frameworks */,
 				3FC6BEC42D79679300E38D17 /* CodeEditor in Frameworks */,
 				3FA5BADA2CC22C5400B75771 /* HexGrid in Frameworks */,
 				3F01FD7E2CBF718600D9E068 /* LanguageSupport in Frameworks */,
@@ -342,6 +344,7 @@
 				3FA5BAD92CC22C5400B75771 /* HexGrid */,
 				3FC6BEC32D79679300E38D17 /* CodeEditor */,
 				3FA3FF0830A5860D00AA543D /* LuaSwift */,
+				BA0000030000000000000004 /* DuckDB */,
 			);
 			productName = "NRQL Editor";
 			productReference = 3F01FD252CBDFADF00D9E068 /* NR Status.app */;
@@ -519,6 +522,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				BA0000020000000000000005 /* XCRemoteSwiftPackageReference "Yams" */,
+				BA0000030000000000000005 /* XCRemoteSwiftPackageReference "duckdb-swift" */,
 				3F7896472CA7CE1100A03646 /* XCRemoteSwiftPackageReference "HexGrid" */,
 				3F01FD7A2CBF718600D9E068 /* XCRemoteSwiftPackageReference "CodeEditorView" */,
 				3FC6BEC22D79679300E38D17 /* XCRemoteSwiftPackageReference "CodeEditor" */,
@@ -1190,6 +1194,14 @@
 				minimumVersion = 5.4.0;
 			};
 		};
+		BA0000030000000000000005 /* XCRemoteSwiftPackageReference "duckdb-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/duckdb/duckdb-swift";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.1.3;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1222,6 +1234,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = BA0000020000000000000005 /* XCRemoteSwiftPackageReference "Yams" */;
 			productName = Yams;
+		};
+		BA0000030000000000000004 /* DuckDB */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BA0000030000000000000005 /* XCRemoteSwiftPackageReference "duckdb-swift" */;
+			productName = DuckDB;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

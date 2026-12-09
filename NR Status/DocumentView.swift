@@ -57,6 +57,8 @@ struct DocumentView: View {
             isPresented: showsBindingsInspector, inspectorWidth: bindingsInspectorWidth + 1
         ).allowsHitTesting(false))
         .toolbar { documentToolbar }
+        .onAppear { document.useSourceURL(sourceURL) }
+        .onChange(of: sourceURL) { _, url in document.useSourceURL(url) }
         .inspector(isPresented: $showsBindingsInspector) {
             WorkbookBindingsView(document: document, profiles: profileSettings, onJumpToCell: { id in
                 document.revealCell(id)
@@ -182,6 +184,9 @@ struct DocumentView: View {
                     }
                     Button("Add Script", systemImage: "curlybraces") {
                         document.addCell(after: document.cells.last?.id, kind: .lua)
+                    }
+                    Button("Add SQL", systemImage: "cylinder.split.1x2") {
+                        document.addCell(after: document.cells.last?.id, kind: .sql)
                     }
                     Button("Add Nerdgraph", systemImage: "point.3.connected.trianglepath.dotted") {
                         document.addCell(after: document.cells.last?.id, kind: .nerdgraph)
@@ -406,6 +411,7 @@ struct CellView: View {
     @State private var messages: Set<TextLocated<Message>> = Set()
     @State private var languageService = NrqlLanguageService()
     @State private var luaService = NrqlLanguageService(language: .lua)
+    @State private var sqlService = NrqlLanguageService(language: .sql)
     @State private var configService = NrqlLanguageService(language: .config)
     @State private var graphqlService = NrqlLanguageService(language: .graphql)
     @State private var variablesService = NrqlLanguageService(language: .variables)
@@ -526,7 +532,7 @@ struct CellView: View {
                 editor
             }
 
-            if cell.kind == .nrql || cell.kind == .lua {
+            if cell.kind == .nrql || cell.kind == .lua || cell.kind == .sql {
                 CellResultView(query: cell.query, onHeightChange: { cell.setChartHeight($0) })
             }
         }
@@ -700,13 +706,14 @@ struct CellView: View {
             }),
             position: $position,
             messages: $messages,
-            language: cell.kind == .nrql ? .nrql(languageService)
+            language: cell.kind == .sql ? .duckdb(sqlService)
+                : cell.kind == .nrql ? .nrql(languageService)
                 : cell.kind == .lua ? .lua(luaService)
                 : cell.kind == .config ? .nrql(configService) : .none
         )
         .onAppear {
             CompletionKeyRouter.installIfNeeded()
-            for service in [languageService, luaService, configService] {
+            for service in [languageService, luaService, sqlService, configService] {
                 service.setTextSource { draft ?? cell.editorText }
                 service.setScopeSource(completionScope)
                 service.setConnectionSource(cellConnection)
@@ -715,6 +722,7 @@ struct CellView: View {
         .environment(\.codeEditorSetActions, CodeEditor.SetActions {
             languageService.setCompletionAction($0.completions)
             luaService.setCompletionAction($0.completions)
+            sqlService.setCompletionAction($0.completions)
             configService.setCompletionAction($0.completions)
         })
         .environment(\.codeEditorLayoutConfiguration, CodeEditor.LayoutConfiguration(showMinimap: false, wrapText: true))

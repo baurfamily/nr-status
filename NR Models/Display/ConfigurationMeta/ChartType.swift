@@ -39,7 +39,7 @@ enum ChartType : String, CaseIterable, AppEnum {
                 if resultContainer.data.count <= 20 { types.append(.billboard) }
             }
             return types
-        } else if resultContainer.prefersTable && !resultContainer.isEvents {
+        } else if resultContainer.prefersTable {
             return [ .table ]
         } else if resultContainer.isTimeseries {
             return [ .line, .table, .plot, .bar ]

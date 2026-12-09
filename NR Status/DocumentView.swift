@@ -890,59 +890,62 @@ struct CellView: View {
             ?? (cell.kind == .sql
                 ? .table
                 : cell.query.resultContainer.flatMap { ChartType.cases(for: $0).first } ?? available.first ?? .table)
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 2) {
-                ForEach(available, id: \.self) { type in
-                    Button {
-                        selectChart(type)
-                    } label: {
-                        Image(systemName: type.systemImage)
+        HStack(spacing: 4) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 2) {
+                    ForEach(available, id: \.self) { type in
+                        Button {
+                            selectChart(type)
+                        } label: {
+                            Image(systemName: type.systemImage)
+                        }
+                        .buttonStyle(.borderless)
+                        .frame(width: 26)
+                        .padding(.horizontal, 2)
+                        .padding(.vertical, 3)
+                        .help(type.rawValue.capitalized)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5)
+                                .fill(type == selected ? Color.accentColor.opacity(0.22) : Color.clear)
+                        )
+                        .foregroundStyle(type == selected ? Color.accentColor : Color.secondary)
+                        .accessibilityAddTraits(type == selected ? .isSelected : [])
+                        .accessibilityLabel(type.rawValue.capitalized)
                     }
-                    .buttonStyle(.borderless)
-                    .frame(width: 26)
-                    .padding(.horizontal, 2)
-                    .padding(.vertical, 3)
-                    .help(type.rawValue.capitalized)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5)
-                            .fill(type == selected ? Color.accentColor.opacity(0.22) : Color.clear)
-                    )
-                    .foregroundStyle(type == selected ? Color.accentColor : Color.secondary)
-                    .accessibilityAddTraits(type == selected ? .isSelected : [])
-                    .accessibilityLabel(type.rawValue.capitalized)
                 }
-            }
-            .padding(2)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
+                .padding(2)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
 
-            Menu {
-                ForEach(available, id: \.self) { type in
-                    Button {
-                        selectChart(type)
-                    } label: {
-                        if type == selected {
-                            Label(type.rawValue.capitalized, systemImage: "checkmark")
-                        } else {
-                            Text(type.rawValue.capitalized)
+                Menu {
+                    ForEach(available, id: \.self) { type in
+                        Button {
+                            selectChart(type)
+                        } label: {
+                            if type == selected {
+                                Label(type.rawValue.capitalized, systemImage: "checkmark")
+                            } else {
+                                Text(type.rawValue.capitalized)
+                            }
                         }
                     }
+                } label: {
+                    Label(selected.rawValue.capitalized, systemImage: selected.systemImage)
+                        .labelStyle(.iconOnly)
                 }
-            } label: {
-                Label(selected.rawValue.capitalized, systemImage: selected.systemImage)
-                    .labelStyle(.iconOnly)
+                .menuStyle(.borderlessButton)
             }
-            .menuStyle(.borderlessButton)
+            .fixedSize()
+            Button("Chart availability", systemImage: "questionmark.circle") {
+                showsChartHelp.toggle()
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .help("Why are some chart types unavailable?")
+            .popover(isPresented: $showsChartHelp) {
+                ChartAvailabilityHelp(availability: availability)
+            }
         }
         .fixedSize()
-        Button("Chart availability", systemImage: "questionmark.circle") {
-            showsChartHelp.toggle()
-        }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .help("Why are some chart types unavailable?")
-        .popover(isPresented: $showsChartHelp) {
-            ChartAvailabilityHelp(availability: availability)
-        }
     }
 
     private func selectChart(_ type: ChartType) {

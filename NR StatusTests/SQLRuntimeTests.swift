@@ -89,6 +89,8 @@ struct SQLRuntimeTests {
         let availability = ChartAvailability(result: query, kind: .sql)
         #expect(availability.availableTypes == [.table])
         #expect(availability.explanation(for: .line)?.contains("numeric") == true)
+        #expect(availability.availableModes.contains(.json))
+        #expect(availability.availableModes.contains(.hidden))
     }
 
     @Test @MainActor func rawNRQLEventsOnlyOfferTable() throws {

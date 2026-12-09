@@ -884,52 +884,52 @@ struct CellView: View {
 
     @ViewBuilder private var chartSelector: some View {
         let availability = ChartAvailability(result: cell.query, kind: cell.kind)
-        let available = availability.availableTypes
-        let configured = cell.query.format?.type
-        let selected = configured.flatMap { available.contains($0) ? $0 : nil }
+        let available = availability.availableModes
+        let configured = NrqlCellSource.value("chart", in: cell.configurationText).lowercased()
+        let selected = available.first(where: { $0.id == configured })
             ?? (cell.kind == .sql
-                ? .table
-                : cell.query.resultContainer.flatMap { ChartType.cases(for: $0).first } ?? available.first ?? .table)
+                ? .chart(.table)
+                : availability.availableTypes.first.map(QuickDisplayMode.chart) ?? .chart(.table))
         HStack(spacing: 4) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 2) {
-                    ForEach(available, id: \.self) { type in
+                    ForEach(available) { mode in
                         Button {
-                            selectChart(type)
+                            selectDisplay(mode)
                         } label: {
-                            Image(systemName: type.systemImage)
+                            Image(systemName: mode.systemImage)
                         }
                         .buttonStyle(.borderless)
                         .frame(width: 26)
                         .padding(.horizontal, 2)
                         .padding(.vertical, 3)
-                        .help(type.rawValue.capitalized)
+                        .help(mode.title)
                         .background(
                             RoundedRectangle(cornerRadius: 5)
-                                .fill(type == selected ? Color.accentColor.opacity(0.22) : Color.clear)
+                                .fill(mode == selected ? Color.accentColor.opacity(0.22) : Color.clear)
                         )
-                        .foregroundStyle(type == selected ? Color.accentColor : Color.secondary)
-                        .accessibilityAddTraits(type == selected ? .isSelected : [])
-                        .accessibilityLabel(type.rawValue.capitalized)
+                        .foregroundStyle(mode == selected ? Color.accentColor : Color.secondary)
+                        .accessibilityAddTraits(mode == selected ? .isSelected : [])
+                        .accessibilityLabel(mode.title)
                     }
                 }
                 .padding(2)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
 
                 Menu {
-                    ForEach(available, id: \.self) { type in
+                    ForEach(available) { mode in
                         Button {
-                            selectChart(type)
+                            selectDisplay(mode)
                         } label: {
-                            if type == selected {
-                                Label(type.rawValue.capitalized, systemImage: "checkmark")
+                            if mode == selected {
+                                Label(mode.title, systemImage: "checkmark")
                             } else {
-                                Text(type.rawValue.capitalized)
+                                Text(mode.title)
                             }
                         }
                     }
                 } label: {
-                    Label(selected.rawValue.capitalized, systemImage: selected.systemImage)
+                    Label(selected.title, systemImage: selected.systemImage)
                         .labelStyle(.iconOnly)
                 }
                 .menuStyle(.borderlessButton)
@@ -948,13 +948,13 @@ struct CellView: View {
         .fixedSize()
     }
 
-    private func selectChart(_ type: ChartType) {
+    private func selectDisplay(_ mode: QuickDisplayMode) {
         if let draft {
             cell.editorText = draft
             self.draft = nil
         }
         cell.configurationText = NrqlCellSource.updating(
-            "chart", values: [type.rawValue], in: cell.configurationText
+            "chart", values: [mode.id], in: cell.configurationText
         )
         onFocus()
     }

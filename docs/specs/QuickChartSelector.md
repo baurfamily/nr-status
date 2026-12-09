@@ -46,8 +46,8 @@ Use the existing `ChartType` values and support logic:
 
 - Table is always valid.
 - Other candidates use `ChartType.isSupported(for:)`.
-- JSON, Console, Bindings, and Hidden are not quick-selector choices because they
-  are presentation modes rather than chart types and remain in the settings sidebar.
+- JSON and Hidden are quick-selector choices after JSON charting eligibility.
+- Console and Bindings are cell-specific output modes and remain in the settings sidebar.
 - No duplicate chart labels; choices preserve existing `ChartType` order.
 
 ## 3. “Why isn't my chart available?” help

@@ -1,5 +1,37 @@
 import Foundation
 
+enum QuickDisplayMode: Hashable, CaseIterable, Identifiable {
+    case chart(ChartType), json, hidden
+
+    var id: String {
+        switch self {
+        case .chart(let type): type.rawValue
+        case .json: "json"
+        case .hidden: "none"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .chart(let type): type.rawValue.capitalized
+        case .json: "JSON"
+        case .hidden: "Hidden"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .chart(let type): type.systemImage
+        case .json: "curlybraces"
+        case .hidden: "eye.slash"
+        }
+    }
+
+    static var allCases: [QuickDisplayMode] {
+        ChartType.allCases.map { .chart($0) } + [.json, .hidden]
+    }
+}
+
 struct ChartAvailability {
     struct Option: Identifiable {
         let type: ChartType
@@ -17,6 +49,10 @@ struct ChartAvailability {
     var availableTypes: [ChartType] {
         let available = options.filter(\.isAvailable).map(\.type)
         return [.table].filter(available.contains) + available.filter { $0 != .table }
+    }
+
+    var availableModes: [QuickDisplayMode] {
+        availableTypes.map(QuickDisplayMode.chart) + [.json, .hidden]
     }
 
     init(result: NrqlQuery, kind: NrqlCellKind) {

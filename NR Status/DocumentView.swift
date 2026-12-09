@@ -809,75 +809,76 @@ struct CellView: View {
     }
 
     private var codeHeader: some View {
-        HStack {
-            collapseButton
+        ZStack {
+            HStack(spacing: 8) {
+                collapseButton
 
-            Text(cell.query.title)
-                .font(.headline)
-            publicationBadge
-            Spacer()
+                Text(cell.query.title)
+                    .font(.headline)
+                publicationBadge
+                Spacer(minLength: 8)
 
+                if let sent = cell.kind == .nerdgraph ? cell.query.executedVariables : cell.query.executedNrql {
+                    Button(cell.kind == .nerdgraph ? "Variables Sent" : "Query Sent", systemImage: "text.alignleft") {
+                        showsSentQuery.toggle()
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help(cell.kind == .nerdgraph ? "Show the interpolated variables that were sent" : "Show the query that was sent")
+                    .popover(isPresented: $showsSentQuery) {
+                        Text(sent)
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(width: 480, alignment: .leading)
+                            .padding()
+                    }
+                }
+
+                aiAssistButton
+                configurationButton
+                if cell.kind == .nerdgraph {
+                    Button("Nerdgraph Documentation", systemImage: "questionmark.circle") {
+                        onFocus()
+                        followGraphqlDocumentation()
+                        openWindow(id: "graphql-documentation")
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Open Nerdgraph documentation for the current query position")
+                }
+
+                if !warnings.isEmpty {
+                    Button("Warnings", systemImage: "exclamationmark.triangle.fill") {
+                        showsWarnings.toggle()
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.yellow)
+                    .help(warnings.joined(separator: "\n"))
+                    .popover(isPresented: $showsWarnings) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(warnings, id: \.self) { Text($0) }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 320, alignment: .leading)
+                        .padding()
+                    }
+                }
+
+                Button("Run", systemImage: "play.fill") {
+                    onFocus()
+                    onRun()
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .disabled(!cell.isRunnable || cell.query.isRunning)
+
+                actionsMenu
+            }
             if cell.query.hasChartResult {
                 chartSelector
             }
-
-            if let sent = cell.kind == .nerdgraph ? cell.query.executedVariables : cell.query.executedNrql {
-                Button(cell.kind == .nerdgraph ? "Variables Sent" : "Query Sent", systemImage: "text.alignleft") {
-                    showsSentQuery.toggle()
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help(cell.kind == .nerdgraph ? "Show the interpolated variables that were sent" : "Show the query that was sent")
-                .popover(isPresented: $showsSentQuery) {
-                    Text(sent)
-                        .font(.system(.body, design: .monospaced))
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(width: 480, alignment: .leading)
-                        .padding()
-                }
-            }
-
-            aiAssistButton
-            configurationButton
-            if cell.kind == .nerdgraph {
-                Button("Nerdgraph Documentation", systemImage: "questionmark.circle") {
-                    onFocus()
-                    followGraphqlDocumentation()
-                    openWindow(id: "graphql-documentation")
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help("Open Nerdgraph documentation for the current query position")
-            }
-
-            if !warnings.isEmpty {
-                Button("Warnings", systemImage: "exclamationmark.triangle.fill") {
-                    showsWarnings.toggle()
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .foregroundStyle(.yellow)
-                .help(warnings.joined(separator: "\n"))
-                .popover(isPresented: $showsWarnings) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(warnings, id: \.self) { Text($0) }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 320, alignment: .leading)
-                    .padding()
-                }
-            }
-
-            Button("Run", systemImage: "play.fill") {
-                onFocus()
-                onRun()
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .disabled(!cell.isRunnable || cell.query.isRunning)
-
-            actionsMenu
         }
     }
 
@@ -892,18 +893,23 @@ struct CellView: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 2) {
                 ForEach(available, id: \.self) { type in
-                    Button(type.rawValue.capitalized) {
+                    Button {
                         selectChart(type)
+                    } label: {
+                        Image(systemName: type.systemImage)
                     }
                     .buttonStyle(.borderless)
-                    .padding(.horizontal, 7)
+                    .frame(width: 26)
+                    .padding(.horizontal, 2)
                     .padding(.vertical, 3)
+                    .help(type.rawValue.capitalized)
                     .background(
                         RoundedRectangle(cornerRadius: 5)
                             .fill(type == selected ? Color.accentColor.opacity(0.22) : Color.clear)
                     )
                     .foregroundStyle(type == selected ? Color.accentColor : Color.secondary)
                     .accessibilityAddTraits(type == selected ? .isSelected : [])
+                    .accessibilityLabel(type.rawValue.capitalized)
                 }
             }
             .padding(2)
@@ -922,7 +928,8 @@ struct CellView: View {
                     }
                 }
             } label: {
-                Label(selected.rawValue.capitalized, systemImage: "chart.xyaxis.line")
+                Label(selected.rawValue.capitalized, systemImage: selected.systemImage)
+                    .labelStyle(.iconOnly)
             }
             .menuStyle(.borderlessButton)
         }

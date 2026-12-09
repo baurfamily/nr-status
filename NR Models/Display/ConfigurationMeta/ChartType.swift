@@ -64,6 +64,17 @@ enum ChartType : String, CaseIterable, AppEnum {
         case .plot: return .init( "p", modifiers: [.command, .shift, .option] )
         }
     }
+
+    var systemImage: String {
+        switch self {
+        case .line: "chart.xyaxis.line"
+        case .billboard: "number.square"
+        case .plot: "chart.dots.scatter"
+        case .pie: "chart.pie"
+        case .bar: "chart.bar"
+        case .table: "tablecells"
+        }
+    }
     
     func isSupported(for resultContainer: NrdbResultContainer) -> Bool {
         return ChartType.cases(for: resultContainer).contains(self)

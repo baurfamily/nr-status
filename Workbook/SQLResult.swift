@@ -32,7 +32,7 @@ final class SQLResult: @unchecked Sendable {
     }
 
     var shouldDefaultToTable: Bool {
-        columnNames.count > 8 || columns.allSatisfy { column in
+        columnNames.count > 8 || rowCount > 1_000 || columns.allSatisfy { column in
             column.first.map {
                 if case .number = $0 { return false }
                 return true

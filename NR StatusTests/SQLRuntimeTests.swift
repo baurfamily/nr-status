@@ -47,6 +47,18 @@ struct SQLRuntimeTests {
         #expect(ChartType.cases(for: container).first == .line)
     }
 
+    @Test func denseEventSQLResultsDefaultToTable() throws {
+        let rows = (0..<1_001).map { index in
+            JSONValue.object([
+                "timestamp": .number(Decimal(1_700_000_000 + index)),
+                "duration": .number(0.5),
+            ])
+        }
+        let result = SQLResult(value: .object(["rows": .array(rows), "facets": .array([])]))
+        #expect(result.shouldDefaultToTable)
+        #expect(result.resultContainer().prefersTable)
+    }
+
     @Test func sqlFenceRoundTrips() throws {
         let source = NrqlCellKind.sql.wrap("SELECT 1")
         #expect(NrqlCellKind.detect(in: source) == .sql)

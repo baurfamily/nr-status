@@ -54,6 +54,18 @@ final class SQLResult: @unchecked Sendable {
         columnNames.contains(where: { ["timestamp", "begintime", "begintimeseconds"].contains($0.lowercased()) })
     }
 
+    var chartShape: ChartShape {
+        ChartShape(
+            prefersTable: columnNames.count > 8 || rowCount > 1_000,
+            isEvents: hasTimeColumn,
+            isFaceted: !facets.isEmpty,
+            fieldCount: columnNames.count,
+            numberFieldCount: numericColumnNames.count,
+            rowCount: rowCount,
+            isSQL: true
+        )
+    }
+
     func value(row: Int, column: Int) -> JSONValue? {
         guard columns.indices.contains(column), columns[column].indices.contains(row) else { return nil }
         return columns[column][row]

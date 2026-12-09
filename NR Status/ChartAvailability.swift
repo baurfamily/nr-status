@@ -23,47 +23,35 @@ struct ChartAvailability {
         self.kind = kind
         let rows = result.resultRowCount ?? 0
         rowCount = rows
+        let shape: ChartShape
+        let isFaceted: Bool
         if case .sqlLoaded(let sqlResult) = result.state {
-            let numericCount = sqlResult.numericColumnNames.count
-            let hasTime = sqlResult.hasTimeColumn
+            shape = sqlResult.chartShape
+            isFaceted = shape.isFaceted || shape.isMultiFaceted
+            let numericCount = shape.numberFieldCount
+            let hasTime = shape.isTimeseries || shape.isEvents
             numericFieldCount = numericCount
             hasTimestamp = hasTime
-            options = ChartType.allCases.map { type in
-                let reason = type.availabilityReason(
-                    rowCount: rows,
-                    numericFieldCount: numericCount,
-                    hasTimestamp: hasTime,
-                    isEventData: hasTime,
-                    isFaceted: !sqlResult.facets.isEmpty,
-                    kind: kind
-                )
-                let wideReason = sqlResult.columnNames.count > 8
-                    ? "This wide result has \(sqlResult.columnNames.count) columns; select fewer columns first."
-                    : nil
-                return Option(type: type, reason: type == .table ? nil : wideReason ?? reason)
-            }
-            return
-        }
-
-        guard let container = result.resultContainer else {
+        } else if let container = result.resultContainer {
+            shape = container.chartShape
+            isFaceted = shape.isFaceted || shape.isMultiFaceted
+            numericFieldCount = shape.numberFieldCount
+            hasTimestamp = shape.isTimeseries || shape.isEvents
+        } else {
             numericFieldCount = 0
             hasTimestamp = false
             options = [Option(type: .table, reason: nil)]
             return
         }
-        let numericCount = container.numberFieldNames.count
-        let hasTime = container.isTimeseries || container.isEvents
-        numericFieldCount = numericCount
-        hasTimestamp = hasTime
-        let available = Set(ChartType.cases(for: container))
+        let available = Set(ChartType.cases(for: shape))
         options = ChartType.allCases.map { type in
             let reason = available.contains(type) ? nil : (
                 type.availabilityReason(
                     rowCount: rows,
-                    numericFieldCount: numericCount,
-                    hasTimestamp: hasTime,
-                    isEventData: container.isEvents,
-                    isFaceted: container.isFaceted || container.isMultiFaceted,
+                    numericFieldCount: shape.numberFieldCount,
+                    hasTimestamp: shape.isTimeseries || shape.isEvents,
+                    isEventData: shape.isEvents,
+                    isFaceted: isFaceted,
                     kind: kind
                 ) ?? "This result shape is supported only as \(available.map(\.rawValue).sorted().joined(separator: ", "))."
             )

@@ -25,29 +25,31 @@ enum ChartType : String, CaseIterable, AppEnum {
     // want to refactor this to look at chart properties more deeply
     // for example, plot should only be used if there are at least two numeric fields
     static func cases(for resultContainer: NrdbResultContainer) -> [ChartType] {
-        if resultContainer.isSQL {
-            if resultContainer.fieldNames.count > 8 { return [.table] }
+        cases(for: resultContainer.chartShape)
+    }
+
+    static func cases(for shape: ChartShape) -> [ChartType] {
+        if shape.isSQL {
+            if shape.fieldCount > 8 { return [.table] }
             var types: [ChartType] = [.table]
-            let numbers = resultContainer.numberFieldNames.count
-            if resultContainer.isTimeseries || resultContainer.isEvents, numbers > 0 {
+            let numbers = shape.numberFieldCount
+            if shape.isTimeseries || shape.isEvents, numbers > 0 {
                 types.insert(.line, at: 0)
             }
             if numbers >= 2 { types.insert(.plot, at: min(1, types.count)) }
-            if numbers > 0, resultContainer.data.count <= 1_000 {
+            if numbers > 0, shape.rowCount <= 1_000 {
                 types.append(.bar)
-                if resultContainer.isFaceted || resultContainer.isMultiFaceted { types.append(.pie) }
-                if resultContainer.data.count <= 20 { types.append(.billboard) }
+                if shape.isFaceted || shape.isMultiFaceted { types.append(.pie) }
+                if shape.rowCount <= 20 { types.append(.billboard) }
             }
             return types
-        } else if resultContainer.prefersTable {
+        } else if shape.prefersTable {
             return [ .table ]
-        } else if resultContainer.isTimeseries {
+        } else if shape.isTimeseries {
             return [ .line, .table, .plot, .bar ]
-        } else if resultContainer.isEvents {
-            return resultContainer.isSQL && !resultContainer.numberFieldNames.isEmpty
-                ? [ .line, .plot, .table ]
-                : [ .table, .line, .plot ]
-        } else if resultContainer.isComparable {
+        } else if shape.isEvents {
+            return [ .table, .line, .plot ]
+        } else if shape.isComparable {
             return [ .billboard, .line, .table ]
         } else {
             return [ .billboard, .plot, .bar, .pie, .table ]

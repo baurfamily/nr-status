@@ -101,6 +101,18 @@ struct NrdbResultContainer : Decodable {
         self.results = NrdbResults(data: [])
         self.metadata = NrdbMetadata(timeWindow: nil, facets: nil)
     }
+
+    init(sqlRows rows: [JSONValue], facets: [String]?) {
+        self.nrql = ""
+        let columnCount: Int
+        if case .object(let fields) = rows.first { columnCount = fields.count } else { columnCount = 0 }
+        self.results = NrdbResults(data: rows.compactMap { row -> NrdbResults.Datum? in
+            guard case .object(let fields) = row else { return nil }
+            return NrdbResults.Datum(fields: fields)
+        })
+        self.metadata = NrdbMetadata(timeWindow: nil, facets: facets)
+        self.forcesTable = columnCount > 8 || rows.count > 2_000
+    }
     
     // need to "manually" decode so we can use different types for the results
     // based on the type of query (faceted, timeseries, etc)
@@ -237,6 +249,69 @@ struct NrdbResults: Decodable {
         
         // in theory this could be dynamic, but currently it's filled by the decoder
         var fieldNames: [String] = []
+
+        init(fields: [String: JSONValue]) {
+            for (name, value) in fields {
+                if name == "timestamp", case .number(let number) = value {
+                    timestamp = Foundation.Date(
+                        timeIntervalSince1970: NSDecimalNumber(decimal: number).doubleValue
+                    )
+                } else if name == "beginTimeSeconds", case .number(let number) = value {
+                    beginTime = Foundation.Date(
+                        timeIntervalSince1970: NSDecimalNumber(decimal: number).doubleValue
+                    )
+                } else if name == "endTimeSeconds", case .number(let number) = value {
+                    endTime = Foundation.Date(
+                        timeIntervalSince1970: NSDecimalNumber(decimal: number).doubleValue
+                    )
+                } else if name == "comparison", case .string(let text) = value {
+                    comparison = Comparison(rawValue: text) ?? .current
+                    isComparable = true
+                } else if name == "facet", case .string(let text) = value {
+                    facet = text
+                } else if name == "facet", case .array(let values) = value {
+                    facets = values.compactMap {
+                        if case .string(let text) = $0 { return text }
+                        return nil
+                    }
+                } else {
+                    switch value {
+                    case .number(let number):
+                        numberFields[name] = NSDecimalNumber(decimal: number).doubleValue
+                    case .string(let text):
+                        stringFields[name] = text
+                    case .array(let values):
+                        let strings = values.compactMap {
+                            if case .string(let text) = $0 { return text }
+                            return nil
+                        }
+                        let numbers = values.compactMap {
+                            if case .number(let number) = $0 {
+                                return NSDecimalNumber(decimal: number).doubleValue
+                            }
+                            return nil
+                        }
+                        if strings.count == values.count {
+                            stringArrayFields[name] = strings
+                        } else if numbers.count == values.count {
+                            numericArrayFields[name] = numbers
+                        }
+                    case .object(let fields):
+                        let values = fields.compactMapValues { value -> Double? in
+                            if case .number(let number) = value {
+                                return NSDecimalNumber(decimal: number).doubleValue
+                            }
+                            return nil
+                        }
+                        if values.count == fields.count { numericDictFields[name] = values }
+                    case .bool, .null:
+                        continue
+                    }
+                    fieldNames.append(name)
+                }
+            }
+            id = makeId()
+        }
         
         init(from decoder : Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)

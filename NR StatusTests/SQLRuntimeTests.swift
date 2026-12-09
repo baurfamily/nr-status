@@ -132,21 +132,21 @@ struct SQLRuntimeTests {
         #expect(try SQLRuntime.container(from: result).data.first?.numberFields["value"] == 7)
     }
 
-    @Test func readsOneThousandWideRowsWithinDefaultTimeout() async throws {
+    @Test func readsFiveThousandWideRowsWithinDefaultTimeout() async throws {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let headers = (1...30).map { "column_\($0)" }.joined(separator: ",")
         let wide = (1...30).map { "field_\($0)_" + String(repeating: "x", count: 12) }.joined(separator: ",")
-        try ([headers] + Array(repeating: wide, count: 1_000)).joined(separator: "\n")
+        try ([headers] + Array(repeating: wide, count: 5_000)).joined(separator: "\n")
             .write(to: folder.appendingPathComponent("table.csv"), atomically: true, encoding: .utf8)
         let result = try await SQLRuntime.runAsync(
             "SELECT * FROM 'table.csv'",
             results: [], config: NrqlConnection(), workingDirectory: folder,
             timeout: SQLRuntime.defaultTimeout
         )
-        #expect(try SQLRuntime.container(from: result).data.count == 1_000)
+        #expect(try SQLRuntime.container(from: result).data.count == 5_000)
     }
 
     @Test func independentConnectionsCanRunConcurrently() async throws {

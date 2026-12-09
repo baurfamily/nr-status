@@ -146,19 +146,18 @@ enum SQLRuntime {
     }
 
     static func container(from value: JSONValue) throws -> NrdbResultContainer {
-        let envelope = JSONValue.object([
-            "nrql": .string(""),
-            "results": value["rows"] ?? .array([]),
-            "metadata": .object([
-                "timeWindow": .null,
-                "facets": value["facets"] ?? .null,
-            ]),
-        ])
-        var container = try JSONDecoder().decode(
-            NrdbResultContainer.self, from: Data(envelope.encodedText().utf8)
-        )
-        container.forcesTable = container.fieldNames.count > 8 || container.data.count > 2_000
-        return container
+        let rows: [JSONValue]
+        if case .array(let values) = value["rows"] { rows = values } else { rows = [] }
+        let facets: [String]?
+        if case .array(let values) = value["facets"] {
+            facets = values.compactMap {
+                if case .string(let text) = $0 { return text }
+                return nil
+            }
+        } else {
+            facets = nil
+        }
+        return NrdbResultContainer(sqlRows: rows, facets: facets)
     }
 
     private static func queryRows(_ item: Parameterized, connection: Connection) throws -> [JSONValue] {
@@ -516,6 +515,11 @@ enum SQLRuntime {
     }
 
     private static func normalizedResult(_ rows: [JSONValue], mapping: Mapping) -> JSONValue {
+        if mapping.x == nil, mapping.facet == nil,
+           case .object(let first) = rows.first,
+           first.count > 8 {
+            return .object(["rows": .array(rows), "facets": .array([])])
+        }
         let objects = rows.compactMap { row -> [String: JSONValue]? in
             guard case .object(let fields) = row else { return nil }
             return fields

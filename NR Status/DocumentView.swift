@@ -1041,6 +1041,20 @@ struct CellResultView: View {
                     }
                 }
             }
+        case .sqlLoaded(let result):
+            if query.format?.hidesChart == true {
+                Text("\(result.rowCount) rows (chart hidden)")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if query.format?.type == .table
+                || query.format?.type == nil && result.shouldDefaultToTable {
+                SQLTableView(result: result)
+                    .frame(height: CGFloat(query.format?.heightInLines ?? 20) * 15)
+            } else if let container = query.resultContainer {
+                ConfigurableChartView(resultsContainer: container, format: displayedFormat)
+                    .withoutConfiguration()
+                    .documentSized()
+                    .id(displayedFormat)
+            }
         case .jsonLoaded(let value):
             ForEach(Array(value.graphQLErrors.enumerated()), id: \.offset) { _, message in
                 Label(message, systemImage: "exclamationmark.triangle.fill")

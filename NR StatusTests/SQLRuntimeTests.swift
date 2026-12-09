@@ -181,6 +181,39 @@ struct SQLRuntimeTests {
         #expect(try SQLRuntime.container(from: result).data.count == 10)
     }
 
+    @Test func textOnlyTwoColumnCSVStaysTabularAndFast() async throws {
+        let workbookFolder = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: workbookFolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workbookFolder) }
+        try (["Timestamp,App Name"] + Array(repeating: "\"December 09, 2026 0:13:26\",TaT API", count: 5_000))
+            .joined(separator: "\n")
+            .write(to: workbookFolder.appendingPathComponent("table.csv"), atomically: true, encoding: .utf8)
+        let clock = ContinuousClock()
+        let queryStarted = clock.now
+        let result = try await SQLRuntime.runAsync(
+            "SELECT Timestamp, \"App Name\" FROM 'table.csv'",
+            results: [], config: NrqlConnection(), workingDirectory: workbookFolder,
+            timeout: SQLRuntime.defaultTimeout
+        )
+        let queryFinished = clock.now
+        let container = try SQLRuntime.container(from: result)
+        #expect(container.data.count == 5_000)
+        #expect(queryStarted.duration(to: queryFinished) < .seconds(5))
+        #expect(container.prefersTable)
+    }
+
+    @Test func SQLCellKeepsNativeTableResultUntilChartIsRequested() async throws {
+        let query = NrqlQuery(from: "```sql\nSELECT 1 AS value\n```", kind: .sql)
+        await query.getData(workingDirectory: nil)
+        if case .sqlLoaded(let result) = query.state {
+            #expect(result.columnNames == ["value"])
+            #expect(result.rowCount == 1)
+        } else {
+            Issue.record("SQL query did not preserve its native table result")
+        }
+    }
+
     @Test func rejectsFilesOutsideWorkbookFolder() throws {
         let folder = FileManager.default.temporaryDirectory
         #expect(throws: (any Error).self) {

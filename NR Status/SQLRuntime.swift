@@ -515,10 +515,14 @@ enum SQLRuntime {
     }
 
     private static func normalizedResult(_ rows: [JSONValue], mapping: Mapping) -> JSONValue {
-        if mapping.x == nil, mapping.facet == nil,
-           case .object(let first) = rows.first,
-           first.count > 8 {
-            return .object(["rows": .array(rows), "facets": .array([])])
+        if mapping.x == nil, mapping.facet == nil, case .object(let first) = rows.first {
+            let hasNumericValue = first.values.contains {
+                if case .number = $0 { return true }
+                return false
+            }
+            if first.count > 8 || !hasNumericValue {
+                return .object(["rows": .array(rows), "facets": .array([])])
+            }
         }
         let objects = rows.compactMap { row -> [String: JSONValue]? in
             guard case .object(let fields) = row else { return nil }

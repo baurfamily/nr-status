@@ -17,6 +17,7 @@ import CryptoKit
         case idle
         case running
         case loaded(NrdbResultContainer)
+        case sqlLoaded(SQLResult)
         case jsonLoaded(JSONValue)
         case consoleLoaded
         case failed(String)
@@ -104,7 +105,16 @@ import CryptoKit
     // the data from the last successful run; nil while a new run is in flight
     var resultContainer: NrdbResultContainer? {
         if case .loaded(let container) = state { return container }
+        if case .sqlLoaded(let result) = state { return result.resultContainer() }
         return nil
+    }
+
+    var resultRowCount: Int? {
+        switch state {
+        case .loaded(let container): container.data.count
+        case .sqlLoaded(let result): result.rowCount
+        default: nil
+        }
     }
 
     var jsonResult: JSONValue? {
@@ -115,6 +125,7 @@ import CryptoKit
     var hasResult: Bool {
         if case .jsonLoaded = state { return true }
         if case .consoleLoaded = state { return true }
+        if case .sqlLoaded = state { return true }
         return resultContainer != nil
     }
 
@@ -245,7 +256,7 @@ import CryptoKit
                     timeout: timeout
                 )
                 guard !Task.isCancelled, executionID == id else { return }
-                setState(.loaded(try SQLRuntime.container(from: value)))
+                setState(.sqlLoaded(SQLResult(value: value)))
                 return
             }
 #else
@@ -401,7 +412,7 @@ import CryptoKit
         failedBindingResponse = response
         self.printedOutput = printedOutput
         switch newState {
-        case .loaded, .jsonLoaded, .consoleLoaded:
+        case .loaded, .sqlLoaded, .jsonLoaded, .consoleLoaded:
             loadedAt = Date()
             loadedConnection = connection
             loadedDocumentConfig = documentConfig

@@ -3,6 +3,7 @@ import LuaSwift
 import Testing
 @testable import NR_Status
 
+@Suite(.serialized)
 struct SQLRuntimeTests {
     @Test func sqlFenceRoundTrips() throws {
         let source = NrqlCellKind.sql.wrap("SELECT 1")
@@ -25,8 +26,9 @@ struct SQLRuntimeTests {
             "SELECT {{ config.answer }} AS answer, {{ config.label }} AS label",
             results: [], config: config, workingDirectory: nil, timeout: 30
         )
-        #expect(result.tableValue?["rows"]?.arrayValue?.first?.tableValue?["answer"]?.intValue == 42)
-        #expect(result.tableValue?["rows"]?.arrayValue?.first?.tableValue?["label"]?.stringValue == "O'Reilly")
+        let container = try SQLRuntime.container(from: result)
+        #expect(container.data.first?.numberFields["answer"] == 42)
+        #expect(container.data.first?.stringFields["label"] == "O'Reilly")
     }
 
     @Test func registersNamedUpstreamResult() throws {
@@ -41,8 +43,9 @@ struct SQLRuntimeTests {
             results: [.init(name: "health", value: health)],
             config: NrqlConnection(), workingDirectory: nil, timeout: 30
         )
-        #expect(result.tableValue?["rows"]?.arrayValue?.count == 2)
-        #expect(result.tableValue?["rows"]?.arrayValue?.first?.tableValue?["doubled"]?.intValue == 6)
+        let container = try SQLRuntime.container(from: result)
+        #expect(container.data.count == 2)
+        #expect(container.data.first?.numberFields["doubled"] == 6)
     }
 
     @Test func mapsConfiguredTimeAndFacetColumns() throws {
@@ -52,9 +55,20 @@ struct SQLRuntimeTests {
             mapping: .init(configuration: "x: observed_at\nfacet: service"),
             workingDirectory: nil, timeout: 30
         )
-        let row = result.tableValue?["rows"]?.arrayValue?.first?.tableValue
-        #expect(row?["timestamp"]?.numberValue != nil)
-        #expect(row?["facet"]?.stringValue == "api")
+        let row = try SQLRuntime.container(from: result).data.first
+        #expect(row?.timestamp != nil)
+        #expect(row?.facet == "api")
+    }
+
+    @Test func wideSQLResultsDefaultToTable() throws {
+        let fields = (1...12).map { "\"column_\($0)\"" }
+        let result = try SQLRuntime.run(
+            "SELECT \(fields.map { "1 AS \($0)" }.joined(separator: ", "))",
+            results: [], config: NrqlConnection(), workingDirectory: nil, timeout: 30
+        )
+        let container = try SQLRuntime.container(from: result)
+        #expect(container.prefersTable)
+        #expect(ChartType.cases(for: container) == [.table])
     }
 
     @Test func ordersDirectTableReferencesAsDependencies() {
@@ -100,7 +114,71 @@ struct SQLRuntimeTests {
             "CREATE TEMP TABLE doubled AS SELECT value * 2 AS value FROM read_csv('input.csv'); SELECT * FROM doubled",
             results: [], config: NrqlConnection(), workingDirectory: folder, timeout: 30
         )
-        #expect(result.tableValue?["rows"]?.arrayValue?.first?.tableValue?["value"]?.intValue == 14)
+        #expect(try SQLRuntime.container(from: result).data.first?.numberFields["value"] == 14)
+    }
+
+    @Test func readsSiblingFileUsingReplacementScanSyntax() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try "name,value\napi,7\n".write(
+            to: folder.appendingPathComponent("table.csv"), atomically: true, encoding: .utf8
+        )
+        let result = try SQLRuntime.run(
+            "SELECT * FROM 'table.csv'",
+            results: [], config: NrqlConnection(), workingDirectory: folder, timeout: 30
+        )
+        #expect(try SQLRuntime.container(from: result).data.first?.numberFields["value"] == 7)
+    }
+
+    @Test func readsOneThousandWideRowsWithinDefaultTimeout() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let headers = (1...30).map { "column_\($0)" }.joined(separator: ",")
+        let wide = (1...30).map { "field_\($0)_" + String(repeating: "x", count: 12) }.joined(separator: ",")
+        try ([headers] + Array(repeating: wide, count: 1_000)).joined(separator: "\n")
+            .write(to: folder.appendingPathComponent("table.csv"), atomically: true, encoding: .utf8)
+        let result = try await SQLRuntime.runAsync(
+            "SELECT * FROM 'table.csv'",
+            results: [], config: NrqlConnection(), workingDirectory: folder,
+            timeout: SQLRuntime.defaultTimeout
+        )
+        #expect(try SQLRuntime.container(from: result).data.count == 1_000)
+    }
+
+    @Test func independentConnectionsCanRunConcurrently() async throws {
+        async let left = SQLRuntime.runAsync(
+            "SELECT 1 AS value", results: [], config: NrqlConnection(),
+            workingDirectory: nil, timeout: 30
+        )
+        async let right = SQLRuntime.runAsync(
+            "SELECT 2 AS value", results: [], config: NrqlConnection(),
+            workingDirectory: nil, timeout: 30
+        )
+        let leftValue = try await SQLRuntime.container(from: left)
+        let rightValue = try await SQLRuntime.container(from: right)
+        #expect(leftValue.data.first?.numberFields["value"] == 1)
+        #expect(rightValue.data.first?.numberFields["value"] == 2)
+    }
+
+    @Test func limitTenIsIndependentOfCSVResultVolume() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let headers = (1...30).map { "column_\($0)" }.joined(separator: ",")
+        let row = (1...30).map { "field_\($0)_" + String(repeating: "x", count: 40) }.joined(separator: ",")
+        try ([headers] + Array(repeating: row, count: 5_000)).joined(separator: "\n")
+            .write(to: folder.appendingPathComponent("table.csv"), atomically: true, encoding: .utf8)
+
+        let result = try await SQLRuntime.runAsync(
+            "SELECT * FROM 'table.csv' LIMIT 10",
+            results: [], config: NrqlConnection(), workingDirectory: folder, timeout: 30
+        )
+        #expect(try SQLRuntime.container(from: result).data.count == 10)
     }
 
     @Test func rejectsFilesOutsideWorkbookFolder() throws {

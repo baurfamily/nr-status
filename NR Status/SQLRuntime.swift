@@ -3,7 +3,7 @@ import Foundation
 import LuaSwift
 
 enum SQLRuntime {
-    private static let runLock = NSLock()
+    static let defaultTimeout = 120
 
     enum RuntimeError: LocalizedError {
         case fileAccessRequiresSavedWorkbook
@@ -57,7 +57,7 @@ enum SQLRuntime {
         mapping: Mapping = .init(configuration: ""),
         workingDirectory: URL?,
         timeout: Int
-    ) async throws -> LuaValue {
+    ) async throws -> JSONValue {
         final class Completion: @unchecked Sendable {
             private let lock = NSLock()
             private var completed = false
@@ -102,14 +102,12 @@ enum SQLRuntime {
         mapping: Mapping = .init(configuration: ""),
         workingDirectory: URL?,
         timeout: Int
-    ) throws -> LuaValue {
-        runLock.lock()
-        defer { runLock.unlock() }
+    ) throws -> JSONValue {
         try Task.checkCancellation()
-        let databaseConfiguration = Database.Configuration()
-        try databaseConfiguration.setValue("false", forKey: "autoinstall_known_extensions")
-        try databaseConfiguration.setValue("false", forKey: "autoload_known_extensions")
-        let database = try Database(store: .inMemory, configuration: databaseConfiguration)
+        let configuration = Database.Configuration()
+        try configuration.setValue("false", forKey: "autoinstall_known_extensions")
+        try configuration.setValue("false", forKey: "autoload_known_extensions")
+        let database = try Database(store: .inMemory, configuration: configuration)
         let connection = try database.connect()
 
         let interpolated = try interpolate(source, config: config, results: results)
@@ -124,7 +122,7 @@ enum SQLRuntime {
             try registerTable(name, value: value, connection: connection)
         }
 
-        var lastRows: [LuaValue]?
+        var lastRows: [JSONValue]?
         for item in try statements(in: sql, values: parameterized.values) {
             try Task.checkCancellation()
             do {
@@ -144,22 +142,74 @@ enum SQLRuntime {
             }
         }
         return lastRows.map { normalizedResult($0, mapping: mapping) } ??
-            .table(["rows": .array([LuaValue.table(["statement": .string("completed")])])])
+            .object(["rows": .array([.object(["statement": .string("completed")])])])
     }
 
-    private static func queryRows(_ item: Parameterized, connection: Connection) throws -> [LuaValue] {
-        let wrapped = "SELECT to_json(t) AS row FROM (\(trimmedStatement(item.sql))) t"
-        let statement = try PreparedStatement(connection: connection, query: wrapped)
+    static func container(from value: JSONValue) throws -> NrdbResultContainer {
+        let envelope = JSONValue.object([
+            "nrql": .string(""),
+            "results": value["rows"] ?? .array([]),
+            "metadata": .object([
+                "timeWindow": .null,
+                "facets": value["facets"] ?? .null,
+            ]),
+        ])
+        var container = try JSONDecoder().decode(
+            NrdbResultContainer.self, from: Data(envelope.encodedText().utf8)
+        )
+        container.forcesTable = container.fieldNames.count > 8 || container.data.count > 2_000
+        return container
+    }
+
+    private static func queryRows(_ item: Parameterized, connection: Connection) throws -> [JSONValue] {
+        let statement = try PreparedStatement(connection: connection, query: trimmedStatement(item.sql))
         for (index, value) in item.values.enumerated() {
             try bind(value, at: index + 1, to: statement)
         }
         let result = try statement.execute()
-        let strings = result[0].cast(to: String.self)
-        return strings.indices.compactMap { index in
-            guard let encoded = strings[index],
-                  let value = try? JSONDecoder().decode(JSONValue.self, from: Data(encoded.utf8))
-            else { return nil }
-            return value.luaValue
+        var rows = Array(repeating: [String: JSONValue](), count: Int(result.rowCount))
+        for columnIndex in result.indices {
+            let column = result[columnIndex]
+            let values = try jsonValues(column)
+            for (row, value) in values.enumerated() {
+                rows[row][column.name] = value
+            }
+        }
+        return rows.map(JSONValue.object)
+    }
+
+    private static func jsonValues(_ column: Column<Void>) throws -> [JSONValue] {
+        func map<T>(_ values: Column<T>, _ transform: (T) -> JSONValue) -> [JSONValue] {
+            values.indices.map { index in values[index].map(transform) ?? .null }
+        }
+        switch column.underlyingDatabaseType {
+        case .boolean: return map(column.cast(to: Bool.self), JSONValue.bool)
+        case .tinyint: return map(column.cast(to: Int8.self)) { .number(Decimal(Int64($0))) }
+        case .smallint: return map(column.cast(to: Int16.self)) { .number(Decimal(Int64($0))) }
+        case .integer: return map(column.cast(to: Int32.self)) { .number(Decimal(Int64($0))) }
+        case .bigint: return map(column.cast(to: Int64.self)) { .number(Decimal($0)) }
+        case .utinyint: return map(column.cast(to: UInt8.self)) { .number(Decimal(Int64($0))) }
+        case .usmallint: return map(column.cast(to: UInt16.self)) { .number(Decimal(Int64($0))) }
+        case .uinteger: return map(column.cast(to: UInt32.self)) { .number(Decimal(Int64($0))) }
+        case .ubigint: return map(column.cast(to: UInt64.self)) { .number(Decimal($0)) }
+        case .float: return map(column.cast(to: Float.self)) { .number(Decimal(Double($0))) }
+        case .double: return map(column.cast(to: Double.self)) { .number(Decimal($0)) }
+        case .decimal: return map(column.cast(to: Decimal.self), JSONValue.number)
+        case .varchar: return map(column.cast(to: String.self), JSONValue.string)
+        case .timestamp, .timestampTz, .timestampS, .timestampMS, .timestampNS:
+            return map(column.cast(to: DuckDB.Timestamp.self)) {
+                .string(ISO8601DateFormatter().string(
+                    from: Foundation.Date(timeIntervalSince1970: Double($0.microseconds) / 1_000_000)
+                ))
+            }
+        case .date:
+            return map(column.cast(to: DuckDB.Date.self)) { value in
+                let components = value.components
+                return .string(String(format: "%04d-%02d-%02d", components.year, components.month, components.day))
+            }
+        case .uuid: return map(column.cast(to: UUID.self)) { .string($0.uuidString) }
+        case .blob: return map(column.cast(to: Data.self)) { .string($0.base64EncodedString()) }
+        default: return map(column.cast(to: JSONValue.self)) { $0 }
         }
     }
 
@@ -465,38 +515,53 @@ enum SQLRuntime {
         }
     }
 
-    private static func normalizedResult(_ rows: [LuaValue], mapping: Mapping) -> LuaValue {
-        let objects = rows.compactMap(\.tableValue)
+    private static func normalizedResult(_ rows: [JSONValue], mapping: Mapping) -> JSONValue {
+        let objects = rows.compactMap { row -> [String: JSONValue]? in
+            guard case .object(let fields) = row else { return nil }
+            return fields
+        }
         let stringColumns = objects.flatMap(\.keys).reduce(into: Set<String>()) { columns, key in
             let values = objects.compactMap { $0[key] }
-            if values.allSatisfy({ $0.stringValue != nil || $0 == .nil }) { columns.insert(key) }
+            if values.allSatisfy({
+                if case .string = $0 { return true }
+                if case .null = $0 { return true }
+                return false
+            }) { columns.insert(key) }
         }.sorted()
         let temporalColumn = mapping.x ?? stringColumns.first { column in
-            objects.compactMap { $0[column]?.stringValue }.compactMap(dateValue).count > 0
+            objects.prefix(20).compactMap { value -> String? in
+                guard case .string(let string) = value[column] else { return nil }
+                return string
+            }.compactMap(dateValue).count > 0
         }
         let facetColumns = mapping.facet.map { [$0] }
-            ?? stringColumns.filter { $0 != temporalColumn && $0 != "facet" }
-        let normalized = rows.map { value -> LuaValue in
-            guard var object = value.tableValue else { return value }
+            ?? (stringColumns.count <= 4
+                ? stringColumns.filter { $0 != temporalColumn && $0 != "facet" }
+                : [])
+        let normalized = rows.map { value -> JSONValue in
+            guard case .object(var object) = value else { return value }
             var timestamp: Double?
-            if let temporalColumn, let string = object[temporalColumn]?.stringValue {
+            if let temporalColumn, case .string(let string) = object[temporalColumn] {
                 timestamp = dateValue(string)?.timeIntervalSince1970
             }
             if let timestamp {
-                object[temporalColumn!] = .nil
-                object["timestamp"] = .number(timestamp)
+                object.removeValue(forKey: temporalColumn!)
+                object["timestamp"] = .number(Decimal(timestamp))
             }
-            let facets = facetColumns.compactMap { object[$0]?.stringValue.map(LuaValue.string) }
+            let facets = facetColumns.compactMap { column -> JSONValue? in
+                guard case .string(let string) = object[column] else { return nil }
+                return .string(string)
+            }
             if facets.count == 1 {
                 object["facet"] = facets[0]
             } else if facets.count > 1 {
                 object["facet"] = .array(facets)
             }
-            return .table(object)
+            return .object(object)
         }
-        return .table([
+        return .object([
             "rows": .array(normalized),
-            "facets": .array(facetColumns.map(LuaValue.string)),
+            "facets": .array(facetColumns.map(JSONValue.string)),
         ])
     }
 

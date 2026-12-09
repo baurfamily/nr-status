@@ -20,6 +20,7 @@ struct NrdbResultContainer : Decodable {
     var nrql: String
     var results: NrdbResults
     var metadata: NrdbMetadata
+    var forcesTable = false
     
     static var empty: NrdbResultContainer {
         return .init()
@@ -39,6 +40,7 @@ struct NrdbResultContainer : Decodable {
     // meaningfully; these are best shown in a table. A faceted attribute is echoed
     // back as a string field equal to the facet, which doesn't count.
     var prefersTable: Bool {
+        if forcesTable { return true }
         guard !results.data.isEmpty else { return false }
         if isEvents { return true }
         return results.data.contains { row in

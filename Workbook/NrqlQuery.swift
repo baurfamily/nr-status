@@ -237,7 +237,7 @@ import CryptoKit
                         message: "External SQL connections are not yet supported."
                     )
                 }
-                let timeout = try source.nrqlTimeout() ?? Queries.defaultNrqlTimeout
+                let timeout = try source.nrqlTimeout() ?? SQLRuntime.defaultTimeout
                 let value = try await SQLRuntime.runAsync(
                     nrql, results: results, config: defaults,
                     mapping: .init(configuration: source.configuration ?? ""),
@@ -245,7 +245,7 @@ import CryptoKit
                     timeout: timeout
                 )
                 guard !Task.isCancelled, executionID == id else { return }
-                setState(.loaded(try LuaResultBridge.container(from: value)))
+                setState(.loaded(try SQLRuntime.container(from: value)))
                 return
             }
 #else

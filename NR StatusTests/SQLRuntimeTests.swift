@@ -59,6 +59,38 @@ struct SQLRuntimeTests {
         #expect(result.resultContainer().prefersTable)
     }
 
+    @Test @MainActor func quickChartAvailabilityUsesSQLColumnShape() throws {
+        let result = SQLResult(value: .object([
+            "rows": .array([
+                .object([
+                    "timestamp": .number(1_700_000_000),
+                    "duration": .number(0.5),
+                    "size": .number(4),
+                ]),
+            ]),
+            "facets": .array([]),
+        ]))
+        let query = NrqlQuery(from: "```sql\nSELECT 1\n```", kind: .sql)
+        query.setState(.sqlLoaded(result))
+        let availability = ChartAvailability(result: query, kind: .sql)
+        #expect(availability.availableTypes.contains(.table))
+        #expect(availability.availableTypes.contains(.line))
+        #expect(availability.availableTypes.contains(.plot))
+        #expect(availability.explanation(for: .line) == nil)
+    }
+
+    @Test @MainActor func quickChartAvailabilityReportsMissingNumericFields() throws {
+        let result = SQLResult(value: .object([
+            "rows": .array([.object(["timestamp": .string("2026-01-01")])]),
+            "facets": .array([]),
+        ]))
+        let query = NrqlQuery(from: "```sql\nSELECT 1\n```", kind: .sql)
+        query.setState(.sqlLoaded(result))
+        let availability = ChartAvailability(result: query, kind: .sql)
+        #expect(availability.availableTypes == [.table])
+        #expect(availability.explanation(for: .line)?.contains("numeric") == true)
+    }
+
     @Test func sqlFenceRoundTrips() throws {
         let source = NrqlCellKind.sql.wrap("SELECT 1")
         #expect(NrqlCellKind.detect(in: source) == .sql)

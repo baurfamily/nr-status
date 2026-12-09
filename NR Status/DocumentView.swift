@@ -422,6 +422,7 @@ struct CellView: View {
     @State private var showsChartSettings = false
     @State private var showsSentQuery = false
     @State private var showsWarnings = false
+    @State private var showsChartHelp = false
     // what the editor shows while typing; copied into the document after a pause so each
     // keystroke doesn't refresh the editor (which would break its undo coalescing)
     @State private var draft: String?
@@ -440,6 +441,10 @@ struct CellView: View {
         }
         if readsFromBelow {
             messages.append("Reads results from a cell below; consider moving it.")
+        }
+        if cell.query.hasResult, let chart = cell.query.format?.type,
+           !ChartAvailability(result: cell.query, kind: cell.kind).availableTypes.contains(chart) {
+            messages.append("The configured \(chart.rawValue) chart is not valid for this result; showing Table.")
         }
         return messages
     }
@@ -812,6 +817,10 @@ struct CellView: View {
             publicationBadge
             Spacer()
 
+            if cell.query.hasChartResult {
+                chartSelector
+            }
+
             if let sent = cell.kind == .nerdgraph ? cell.query.executedVariables : cell.query.executedNrql {
                 Button(cell.kind == .nerdgraph ? "Variables Sent" : "Query Sent", systemImage: "text.alignleft") {
                     showsSentQuery.toggle()
@@ -870,6 +879,74 @@ struct CellView: View {
 
             actionsMenu
         }
+    }
+
+    @ViewBuilder private var chartSelector: some View {
+        let availability = ChartAvailability(result: cell.query, kind: cell.kind)
+        let available = availability.availableTypes
+        let configured = cell.query.format?.type
+        let selected = configured.flatMap { available.contains($0) ? $0 : nil }
+            ?? (cell.kind == .sql
+                ? .table
+                : cell.query.resultContainer.flatMap { ChartType.cases(for: $0).first } ?? available.first ?? .table)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 2) {
+                ForEach(available, id: \.self) { type in
+                    Button(type.rawValue.capitalized) {
+                        selectChart(type)
+                    }
+                    .buttonStyle(.borderless)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill(type == selected ? Color.accentColor.opacity(0.22) : Color.clear)
+                    )
+                    .foregroundStyle(type == selected ? Color.accentColor : Color.secondary)
+                    .accessibilityAddTraits(type == selected ? .isSelected : [])
+                }
+            }
+            .padding(2)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
+
+            Menu {
+                ForEach(available, id: \.self) { type in
+                    Button {
+                        selectChart(type)
+                    } label: {
+                        if type == selected {
+                            Label(type.rawValue.capitalized, systemImage: "checkmark")
+                        } else {
+                            Text(type.rawValue.capitalized)
+                        }
+                    }
+                }
+            } label: {
+                Label(selected.rawValue.capitalized, systemImage: "chart.xyaxis.line")
+            }
+            .menuStyle(.borderlessButton)
+        }
+        .fixedSize()
+        Button("Chart availability", systemImage: "questionmark.circle") {
+            showsChartHelp.toggle()
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .help("Why are some chart types unavailable?")
+        .popover(isPresented: $showsChartHelp) {
+            ChartAvailabilityHelp(availability: availability)
+        }
+    }
+
+    private func selectChart(_ type: ChartType) {
+        if let draft {
+            cell.editorText = draft
+            self.draft = nil
+        }
+        cell.configurationText = NrqlCellSource.updating(
+            "chart", values: [type.rawValue], in: cell.configurationText
+        )
+        onFocus()
     }
 
     private var aiAssistButton: some View {
@@ -1045,8 +1122,8 @@ struct CellResultView: View {
             if query.format?.hidesChart == true {
                 Text("\(result.rowCount) rows (chart hidden)")
                     .font(.caption).foregroundStyle(.secondary)
-            } else if query.format?.type == .table
-                || query.format?.type == nil && result.shouldDefaultToTable {
+            } else if query.format?.type == nil || query.format?.type == .table
+                || !ChartAvailability(result: query, kind: .sql).availableTypes.contains(query.format?.type ?? .table) {
                 SQLTableView(result: result)
                     .frame(height: CGFloat(query.format?.heightInLines ?? 20) * 15)
             } else if let container = query.resultContainer {

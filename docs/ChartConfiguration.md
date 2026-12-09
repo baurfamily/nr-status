@@ -39,6 +39,11 @@ An explicit billboard height reflows its tiles to fit the available area.
 HTML/PDF use the configured chart height; exported tables remain data tables,
 not fixed-height images. Oversized query/chart blocks shrink to fit PDF pages.
 
+After a result loads, the cell header offers Table plus each chart type supported
+by its current shape. The adjacent `?` button explains why omitted chart types are
+unavailable. SQL starts in Table mode unless `chart:` explicitly chooses a chart.
+Header selections persist to `cell_config` and do not rerun the cell.
+
 `query: hide` does not follow live expand/collapse state. Manually expanding
 code does not include it in an export when this setting is active.
 

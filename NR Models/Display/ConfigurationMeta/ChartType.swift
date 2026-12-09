@@ -25,7 +25,21 @@ enum ChartType : String, CaseIterable, AppEnum {
     // want to refactor this to look at chart properties more deeply
     // for example, plot should only be used if there are at least two numeric fields
     static func cases(for resultContainer: NrdbResultContainer) -> [ChartType] {
-        if resultContainer.prefersTable && !resultContainer.isEvents {
+        if resultContainer.isSQL {
+            if resultContainer.fieldNames.count > 8 { return [.table] }
+            var types: [ChartType] = [.table]
+            let numbers = resultContainer.numberFieldNames.count
+            if resultContainer.isTimeseries || resultContainer.isEvents, numbers > 0 {
+                types.insert(.line, at: 0)
+            }
+            if numbers >= 2 { types.insert(.plot, at: min(1, types.count)) }
+            if numbers > 0, resultContainer.data.count <= 1_000 {
+                types.append(.bar)
+                if resultContainer.isFaceted || resultContainer.isMultiFaceted { types.append(.pie) }
+                if resultContainer.data.count <= 20 { types.append(.billboard) }
+            }
+            return types
+        } else if resultContainer.prefersTable && !resultContainer.isEvents {
             return [ .table ]
         } else if resultContainer.isTimeseries {
             return [ .line, .table, .plot, .bar ]

@@ -56,8 +56,13 @@ external credentials are rejected. File access is unavailable for an untitled/un
 The last statement that returns rows becomes the result. Numeric columns are chartable. String columns
 are treated as facets, and a date/timestamp string is mapped to the chart time axis. Standard chart
 selection and field controls can refine the result. Wide results (more than eight columns) and large
-results (more than 2,000 rows) default to Table instead of an aggregate chart. Statements such as
+results (more than 1,000 rows) default to Table instead of an aggregate chart. All SQL cells default
+to Table unless `chart:` explicitly selects another view. Statements such as
 `CREATE` and `COPY` that do not return rows show a completion row.
+
+After a result loads, the cell header shows Table and every chart type valid for its columns. The
+adjacent `?` button explains missing requirements for each unavailable chart. Selecting a chart
+writes `chart: <type>` to `cell_config`; it does not rerun the SQL.
 
 SQL cells are not executable in Workbook widgets.
 

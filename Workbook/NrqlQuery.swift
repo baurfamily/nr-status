@@ -111,10 +111,17 @@ import CryptoKit
 
     var resultRowCount: Int? {
         switch state {
-        case .loaded(let container): container.data.count
-        case .sqlLoaded(let result): result.rowCount
-        default: nil
+        case .loaded(let container): return container.data.count
+        case .sqlLoaded(let result): return result.rowCount
+        default: return nil
         }
+
+    }
+
+    var hasChartResult: Bool {
+        if case .loaded = state { return true }
+        if case .sqlLoaded = state { return true }
+        return false
     }
 
     var jsonResult: JSONValue? {

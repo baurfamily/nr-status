@@ -1,4 +1,4 @@
-# Quick chart selector — Spec (DRAFT, awaiting review)
+# Quick chart selector — Spec (approved)
 
 ## Goal
 

@@ -40,6 +40,20 @@ final class SQLResult: @unchecked Sendable {
         }
     }
 
+    var numericColumnNames: [String] {
+        columnNames.enumerated().compactMap { item in
+            guard columns[item.offset].contains(where: {
+                if case .number = $0 { return true }
+                return false
+            }) else { return nil }
+            return item.element
+        }
+    }
+
+    var hasTimeColumn: Bool {
+        columnNames.contains(where: { ["timestamp", "begintime", "begintimeseconds"].contains($0.lowercased()) })
+    }
+
     func value(row: Int, column: Int) -> JSONValue? {
         guard columns.indices.contains(column), columns[column].indices.contains(row) else { return nil }
         return columns[column][row]

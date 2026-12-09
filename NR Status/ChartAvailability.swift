@@ -57,13 +57,15 @@ struct ChartAvailability {
         hasTimestamp = hasTime
         let available = Set(ChartType.cases(for: container))
         options = ChartType.allCases.map { type in
-            let reason = available.contains(type) ? nil : type.availabilityReason(
-                rowCount: rows,
-                numericFieldCount: numericCount,
-                hasTimestamp: hasTime,
-                isEventData: container.isEvents,
-                isFaceted: container.isFaceted || container.isMultiFaceted,
-                kind: kind
+            let reason = available.contains(type) ? nil : (
+                type.availabilityReason(
+                    rowCount: rows,
+                    numericFieldCount: numericCount,
+                    hasTimestamp: hasTime,
+                    isEventData: container.isEvents,
+                    isFaceted: container.isFaceted || container.isMultiFaceted,
+                    kind: kind
+                ) ?? "This result shape is supported only as \(available.map(\.rawValue).sorted().joined(separator: ", "))."
             )
             return Option(type: type, reason: type == .table ? nil : reason)
         }

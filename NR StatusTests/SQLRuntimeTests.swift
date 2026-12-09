@@ -91,6 +91,26 @@ struct SQLRuntimeTests {
         #expect(availability.explanation(for: .line)?.contains("numeric") == true)
     }
 
+    @Test @MainActor func rawNRQLEventsOnlyOfferTable() throws {
+        let query = NrqlQuery(from: "```nrql\nFROM Transaction SELECT *\n```", kind: .nrql)
+        let container = try JSONDecoder().decode(NrdbResultContainer.self, from: Data("""
+        {
+          "nrql": "FROM Transaction SELECT *",
+          "results": [{
+            "timestamp": 1700000000,
+            "appId": 1,
+            "duration": 0.5,
+            "name": "Controller/index"
+          }],
+          "metadata": {"timeWindow": null, "facets": null}
+        }
+        """.utf8))
+        query.setState(.loaded(container))
+        let availability = ChartAvailability(result: query, kind: .nrql)
+        #expect(availability.availableTypes == [.table])
+        #expect(availability.explanation(for: .line) != nil)
+    }
+
     @Test func sqlFenceRoundTrips() throws {
         let source = NrqlCellKind.sql.wrap("SELECT 1")
         #expect(NrqlCellKind.detect(in: source) == .sql)

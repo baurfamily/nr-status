@@ -292,7 +292,7 @@ struct TableChart : View {
                   old.timestamp == new.timestamp,
                   old.order == .reverse, new.order == .forward
             else { return }
-            sortOrder = []
+            Task { @MainActor in sortOrder = [] }
         }
     }
 

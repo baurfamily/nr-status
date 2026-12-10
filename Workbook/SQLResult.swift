@@ -158,9 +158,31 @@ final class SQLResult: @unchecked Sendable {
                 ).count
                 default: return String(describing: value).count
                 }
+
             } ?? 0
         }.max() ?? 0
         return min(320, max(80, CGFloat(max(columnNames[column].count, valueLength)) * 7 + 20))
+    }
+
+    func sortedRowIndices(by column: Int, ascending: Bool) -> [Int] {
+        (0..<rowCount).sorted { left, right in
+            let comparison: ComparisonResult
+            switch (value(row: left, column: column), value(row: right, column: column)) {
+            case (.number(let a), .number(let b)):
+                comparison = a == b ? .orderedSame : a < b ? .orderedAscending : .orderedDescending
+            default:
+                comparison = display(row: left, column: column)
+                    .localizedCaseInsensitiveCompare(display(row: right, column: column))
+            }
+            return ascending ? comparison == .orderedAscending : comparison == .orderedDescending
+        }
+    }
+
+    func copyRows(_ rows: [Int], csv: Bool = false) -> String {
+        let values = [columnNames] + rows.map { row in
+            columnNames.indices.map { copiedValue(row: row, column: $0) }
+        }
+        return csv ? TableValueFormatter.csv(values) : TableValueFormatter.tsv(values)
     }
 
     private let conversionLock = NSLock()

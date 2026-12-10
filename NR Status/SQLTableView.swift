@@ -58,10 +58,10 @@ struct SQLTableView: View {
         Table(selection: $selection, sortOrder: $sortOrder) {
             TableColumnForEach(Array(result.columnNames.enumerated()), id: \.offset) { item in
                 TableColumn(item.element, sortUsing: ColumnComparator(
-                    id: item.offset, values: result.columns[item.offset]
+                    id: item.offset,
+                    values: result.columns[item.offset]
                 )) { (row: Row) in
                     Text(result.display(row: row.id, column: item.offset))
-                        .textSelection(.enabled)
                         .lineLimit(1)
                         .contextMenu {
                             Button("Copy Cell") {
@@ -90,8 +90,9 @@ struct SQLTableView: View {
             guard let old = oldValue.first, let new = newValue.first,
                   old.id == new.id, old.order == .reverse, new.order == .forward
             else { return }
-            sortOrder = []
+            Task { @MainActor in sortOrder = [] }
         }
+        .focusable()
     }
 
     private var rows: [Row] {
@@ -103,15 +104,9 @@ struct SQLTableView: View {
     }
 
     private func copy(rows ids: Set<Int>, csv: Bool = false) {
-        let values = [result.columnNames] + sortedRows.filter { ids.contains($0.id) }.map { row in
-            result.columnNames.indices.map { result.copiedValue(row: row.id, column: $0) }
-        }
-        guard values.count > 1 else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(
-            csv ? TableValueFormatter.csv(values) : TableValueFormatter.tsv(values),
-            forType: .string
-        )
+        let rowIDs = sortedRows.filter { ids.contains($0.id) }.map(\.id)
+        guard !rowIDs.isEmpty else { return }
+        copy(text: result.copyRows(rowIDs, csv: csv))
     }
 
     private func copyColumn(_ column: Int) {

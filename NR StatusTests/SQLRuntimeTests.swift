@@ -386,6 +386,18 @@ struct SQLRuntimeTests {
         #expect(TableValueFormatter.dateCopy(try #require(date)).hasPrefix("2026-12-09T00:13:26"))
     }
 
+    @Test func sqlComparatorSortsTimestampValues() throws {
+        let result = SQLResult(value: .object([
+            "columns": .array([.string("Timestamp")]),
+            "rows": .array([
+                .object(["Timestamp": .string("2026-12-09T00:02:00Z")]),
+                .object(["Timestamp": .string("2026-12-09T00:01:00Z")]),
+            ]),
+        ]))
+        #expect(SQLResult.isTimeColumnName("Timestamp"))
+        #expect(result.display(row: 0, column: 0) > result.display(row: 1, column: 0))
+    }
+
     @Test func SQLCellKeepsNativeTableResultUntilChartIsRequested() async throws {
         let query = NrqlQuery(from: "```sql\nSELECT 1 AS value\n```", kind: .sql)
         await query.getData(workingDirectory: nil)
@@ -404,6 +416,24 @@ struct SQLRuntimeTests {
             results: [], config: NrqlConnection(), workingDirectory: nil, timeout: 30
         )
         #expect(SQLResult(value: result).columnNames == ["zeta", "alpha", "count"])
+    }
+
+    @Test func sqlTableSortsAndCopiesHundredLargeNumericRows() {
+        let values = (0..<100).reversed().map {
+            JSONValue.object([
+                "timestamp": .number(Decimal(1_700_000_000_000) + Decimal($0)),
+                "value": .number(Decimal($0)),
+            ])
+        }
+        let result = SQLResult(value: .object([
+            "columns": .array([.string("timestamp"), .string("value")]),
+            "rows": .array(values),
+        ]))
+        #expect(result.sortedRowIndices(by: 0, ascending: true).first == 99)
+        #expect(result.sortedRowIndices(by: 0, ascending: false).first == 0)
+        let copied = result.copyRows(Array(result.sortedRowIndices(by: 0, ascending: true).prefix(2)))
+        #expect(copied.split(separator: "\n").count == 3)
+        #expect(copied.contains("timestamp\tvalue"))
     }
 
     @Test func rejectsFilesOutsideWorkbookFolder() throws {

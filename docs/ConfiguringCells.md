@@ -31,7 +31,7 @@ configure a cell before running it.
 | Control | Use |
 |---|---|
 | Title | Set the heading independently of any binding |
-| Variable binding / Whole response variable | Name the complete NRQL/Lua result or GraphQL response (`var`) |
+| Variable binding / Whole response variable | Name the complete NRQL/Lua/SQL result or GraphQL response (`var`) |
 | Account IDs | Override NRQL routing for this cell |
 | Hide query on open and export | Start code collapsed; exclude code from HTML/PDF |
 | Display | Automatic chart, explicit chart type, JSON, Hidden, Lua Console, or GraphQL Bindings |

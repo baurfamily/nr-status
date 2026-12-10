@@ -10,7 +10,7 @@ import Foundation
 /// ```variables fence. Leading YAML frontmatter holds defaults.
 /// The editor never shows the fence lines.
 enum NrqlCellKind: String, CaseIterable, Identifiable {
-    case markdown, nrql, lua, nerdgraph, config
+    case markdown, nrql, lua, sql, nerdgraph, config
 
     var id: String { rawValue }
 
@@ -19,6 +19,7 @@ enum NrqlCellKind: String, CaseIterable, Identifiable {
         case .markdown: "Markdown"
         case .nrql: "Query"
         case .lua: "Script"
+        case .sql: "SQL"
         case .nerdgraph: "Nerdgraph"
         case .config: "Document Config"
         }
@@ -30,6 +31,7 @@ enum NrqlCellKind: String, CaseIterable, Identifiable {
         case .markdown: ""
         case .nrql: "```nrql\nFROM \n```"
         case .lua: "```lua\n\n```"
+        case .sql: "```sql\nSELECT \n```"
         case .nerdgraph: "```graphql\n{\n  actor {\n    user {\n      name\n    }\n  }\n}\n```\n```variables\n{}\n```"
         case .config: "---\nauthor:\ndescription:\n---"
         }
@@ -40,6 +42,7 @@ enum NrqlCellKind: String, CaseIterable, Identifiable {
         case .markdown: nil
         case .nrql: "nrql"
         case .lua: "lua"
+        case .sql: "sql"
         case .nerdgraph: "graphql"
         case .config: nil
         }
@@ -57,7 +60,7 @@ enum NrqlCellKind: String, CaseIterable, Identifiable {
     static func fenced(by line: String) -> NrqlCellKind? {
         let trimmed = line.trimmingCharacters(in: .whitespaces).lowercased()
         if trimmed == "```graphql" || trimmed == "```nerdgraph" { return .nerdgraph }
-        return [NrqlCellKind.nrql, .lua].first { trimmed.hasPrefix("```" + ($0.fenceTag ?? "")) }
+        return [NrqlCellKind.nrql, .lua, .sql].first { trimmed.hasPrefix("```" + ($0.fenceTag ?? "")) }
     }
 
     static func isFence(_ line: String) -> Bool {

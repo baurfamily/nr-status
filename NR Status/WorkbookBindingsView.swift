@@ -48,10 +48,10 @@ struct WorkbookBindingGroup: Identifiable {
                 } catch {
                     bindings.append(BindingResult(name: "Bindings", error: error.localizedDescription))
                 }
-            } else if cell.kind == .nrql || cell.kind == .lua, let name = cell.query.name {
+            } else if cell.kind == .nrql || cell.kind == .lua || cell.kind == .sql, let name = cell.query.name {
                 bindings = [BindingResult(
                     name: name,
-                    preview: cell.query.resultContainer.map { $0.data.count == 1 ? "1 row" : "\($0.data.count) rows" }
+                    preview: cell.query.resultRowCount.map { $0 == 1 ? "1 row" : "\($0) rows" }
                 )]
             }
             guard !bindings.isEmpty else { continue }
@@ -72,7 +72,8 @@ struct WorkbookBindingGroup: Identifiable {
             groups.append(Self(
                 id: cell.id.uuidString, title: cell.query.title, bindings: bindings,
                 warning: warnings.isEmpty ? nil : warnings.joined(separator: "\n"),
-                cellID: cell.id, resultContainer: cell.query.resultContainer
+                cellID: cell.id,
+                resultContainer: cell.kind == .sql ? nil : cell.query.resultContainer
             ))
         }
         return groups

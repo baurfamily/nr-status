@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [UI configuration guide](ConfiguringCells.md)
 
-NRQL and Lua cells share the same chart pipeline. Put these keys in the
+NRQL, Lua, and SQL cells share the same chart pipeline. Put these keys in the
 `cell_config` fence immediately before the cell.
 
 ````text
@@ -28,10 +28,21 @@ SELECT count(*) FROM Transaction TIMESERIES
 | `height` | Positive whole display lines, **15 points per line**; omit or use `auto` for automatic sizing |
 | `query` | `hide` starts code collapsed and excludes it from HTML/PDF exports; omit or use `show` to include code |
 
+For SQL, numeric columns become chart values, string columns are mapped to
+facets, and the first parseable date/timestamp column becomes the time axis.
+Use the chart's field selectors to override which columns and series display.
+For a persisted mapping in SQL `cell_config`, use `x: column`, `facet: column`,
+`series: [column1, column2]`, or `value: column`.
+
 Automatic sizing is 20 lines for plots/tables and content-fit for billboards.
 An explicit billboard height reflows its tiles to fit the available area.
 HTML/PDF use the configured chart height; exported tables remain data tables,
 not fixed-height images. Oversized query/chart blocks shrink to fit PDF pages.
+
+After a result loads, the cell header offers Table plus each chart type supported
+by its current shape. The adjacent `?` button explains why omitted chart types are
+unavailable. SQL starts in Table mode unless `chart:` explicitly chooses a chart.
+Header selections persist to `cell_config` and do not rerun the cell.
 
 `query: hide` does not follow live expand/collapse state. Manually expanding
 code does not include it in an export when this setting is active.

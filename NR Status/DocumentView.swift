@@ -57,6 +57,8 @@ struct DocumentView: View {
             isPresented: showsBindingsInspector, inspectorWidth: bindingsInspectorWidth + 1
         ).allowsHitTesting(false))
         .toolbar { documentToolbar }
+        .onAppear { document.useSourceURL(sourceURL) }
+        .onChange(of: sourceURL) { _, url in document.useSourceURL(url) }
         .inspector(isPresented: $showsBindingsInspector) {
             WorkbookBindingsView(document: document, profiles: profileSettings, onJumpToCell: { id in
                 document.revealCell(id)
@@ -182,6 +184,9 @@ struct DocumentView: View {
                     }
                     Button("Add Script", systemImage: "curlybraces") {
                         document.addCell(after: document.cells.last?.id, kind: .lua)
+                    }
+                    Button("Add SQL", systemImage: "cylinder.split.1x2") {
+                        document.addCell(after: document.cells.last?.id, kind: .sql)
                     }
                     Button("Add Nerdgraph", systemImage: "point.3.connected.trianglepath.dotted") {
                         document.addCell(after: document.cells.last?.id, kind: .nerdgraph)
@@ -406,6 +411,7 @@ struct CellView: View {
     @State private var messages: Set<TextLocated<Message>> = Set()
     @State private var languageService = NrqlLanguageService()
     @State private var luaService = NrqlLanguageService(language: .lua)
+    @State private var sqlService = NrqlLanguageService(language: .sql)
     @State private var configService = NrqlLanguageService(language: .config)
     @State private var graphqlService = NrqlLanguageService(language: .graphql)
     @State private var variablesService = NrqlLanguageService(language: .variables)
@@ -416,6 +422,7 @@ struct CellView: View {
     @State private var showsChartSettings = false
     @State private var showsSentQuery = false
     @State private var showsWarnings = false
+    @State private var showsChartHelp = false
     // what the editor shows while typing; copied into the document after a pause so each
     // keystroke doesn't refresh the editor (which would break its undo coalescing)
     @State private var draft: String?
@@ -434,6 +441,10 @@ struct CellView: View {
         }
         if readsFromBelow {
             messages.append("Reads results from a cell below; consider moving it.")
+        }
+        if cell.query.hasResult, let chart = cell.query.format?.type,
+           !ChartAvailability(result: cell.query, kind: cell.kind).availableTypes.contains(chart) {
+            messages.append("The configured \(chart.rawValue) chart is not valid for this result; showing Table.")
         }
         return messages
     }
@@ -526,7 +537,7 @@ struct CellView: View {
                 editor
             }
 
-            if cell.kind == .nrql || cell.kind == .lua {
+            if cell.kind == .nrql || cell.kind == .lua || cell.kind == .sql {
                 CellResultView(query: cell.query, onHeightChange: { cell.setChartHeight($0) })
             }
         }
@@ -700,13 +711,14 @@ struct CellView: View {
             }),
             position: $position,
             messages: $messages,
-            language: cell.kind == .nrql ? .nrql(languageService)
+            language: cell.kind == .sql ? .duckdb(sqlService)
+                : cell.kind == .nrql ? .nrql(languageService)
                 : cell.kind == .lua ? .lua(luaService)
                 : cell.kind == .config ? .nrql(configService) : .none
         )
         .onAppear {
             CompletionKeyRouter.installIfNeeded()
-            for service in [languageService, luaService, configService] {
+            for service in [languageService, luaService, sqlService, configService] {
                 service.setTextSource { draft ?? cell.editorText }
                 service.setScopeSource(completionScope)
                 service.setConnectionSource(cellConnection)
@@ -715,6 +727,7 @@ struct CellView: View {
         .environment(\.codeEditorSetActions, CodeEditor.SetActions {
             languageService.setCompletionAction($0.completions)
             luaService.setCompletionAction($0.completions)
+            sqlService.setCompletionAction($0.completions)
             configService.setCompletionAction($0.completions)
         })
         .environment(\.codeEditorLayoutConfiguration, CodeEditor.LayoutConfiguration(showMinimap: false, wrapText: true))
@@ -796,72 +809,154 @@ struct CellView: View {
     }
 
     private var codeHeader: some View {
-        HStack {
-            collapseButton
+        ZStack {
+            HStack(spacing: 8) {
+                collapseButton
 
-            Text(cell.query.title)
-                .font(.headline)
-            publicationBadge
-            Spacer()
+                Text(cell.query.title)
+                    .font(.headline)
+                publicationBadge
+                Spacer(minLength: 8)
 
-            if let sent = cell.kind == .nerdgraph ? cell.query.executedVariables : cell.query.executedNrql {
-                Button(cell.kind == .nerdgraph ? "Variables Sent" : "Query Sent", systemImage: "text.alignleft") {
-                    showsSentQuery.toggle()
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help(cell.kind == .nerdgraph ? "Show the interpolated variables that were sent" : "Show the query that was sent")
-                .popover(isPresented: $showsSentQuery) {
-                    Text(sent)
-                        .font(.system(.body, design: .monospaced))
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(width: 480, alignment: .leading)
-                        .padding()
-                }
-            }
-
-            aiAssistButton
-            configurationButton
-            if cell.kind == .nerdgraph {
-                Button("Nerdgraph Documentation", systemImage: "questionmark.circle") {
-                    onFocus()
-                    followGraphqlDocumentation()
-                    openWindow(id: "graphql-documentation")
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help("Open Nerdgraph documentation for the current query position")
-            }
-
-            if !warnings.isEmpty {
-                Button("Warnings", systemImage: "exclamationmark.triangle.fill") {
-                    showsWarnings.toggle()
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .foregroundStyle(.yellow)
-                .help(warnings.joined(separator: "\n"))
-                .popover(isPresented: $showsWarnings) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(warnings, id: \.self) { Text($0) }
+                if let sent = cell.kind == .nerdgraph ? cell.query.executedVariables : cell.query.executedNrql {
+                    Button(cell.kind == .nerdgraph ? "Variables Sent" : "Query Sent", systemImage: "text.alignleft") {
+                        showsSentQuery.toggle()
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 320, alignment: .leading)
-                    .padding()
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help(cell.kind == .nerdgraph ? "Show the interpolated variables that were sent" : "Show the query that was sent")
+                    .popover(isPresented: $showsSentQuery) {
+                        Text(sent)
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(width: 480, alignment: .leading)
+                            .padding()
+                    }
                 }
-            }
 
-            Button("Run", systemImage: "play.fill") {
-                onFocus()
-                onRun()
+                aiAssistButton
+                configurationButton
+                if cell.kind == .nerdgraph {
+                    Button("Nerdgraph Documentation", systemImage: "questionmark.circle") {
+                        onFocus()
+                        followGraphqlDocumentation()
+                        openWindow(id: "graphql-documentation")
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Open Nerdgraph documentation for the current query position")
+                }
+
+                if !warnings.isEmpty {
+                    Button("Warnings", systemImage: "exclamationmark.triangle.fill") {
+                        showsWarnings.toggle()
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.yellow)
+                    .help(warnings.joined(separator: "\n"))
+                    .popover(isPresented: $showsWarnings) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(warnings, id: \.self) { Text($0) }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 320, alignment: .leading)
+                        .padding()
+                    }
+                }
+
+                Button("Run", systemImage: "play.fill") {
+                    onFocus()
+                    onRun()
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .disabled(!cell.isRunnable || cell.query.isRunning)
+
+                actionsMenu
+            }
+            if cell.query.hasChartResult {
+                chartSelector
+            }
+        }
+    }
+
+    @ViewBuilder private var chartSelector: some View {
+        let availability = ChartAvailability(result: cell.query, kind: cell.kind)
+        let available = availability.availableModes
+        let configured = NrqlCellSource.value("chart", in: cell.configurationText).lowercased()
+        let selected = available.first(where: { $0.id == configured })
+            ?? (cell.kind == .sql
+                ? .chart(.table)
+                : availability.availableTypes.first.map(QuickDisplayMode.chart) ?? .chart(.table))
+        HStack(spacing: 4) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 2) {
+                    ForEach(available) { mode in
+                        Button {
+                            selectDisplay(mode)
+                        } label: {
+                            Image(systemName: mode.systemImage)
+                        }
+                        .buttonStyle(.borderless)
+                        .frame(width: 26)
+                        .padding(.horizontal, 2)
+                        .padding(.vertical, 3)
+                        .help(mode.title)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5)
+                                .fill(mode == selected ? Color.accentColor.opacity(0.22) : Color.clear)
+                        )
+                        .foregroundStyle(mode == selected ? Color.accentColor : Color.secondary)
+                        .accessibilityAddTraits(mode == selected ? .isSelected : [])
+                        .accessibilityLabel(mode.title)
+                    }
+                }
+                .padding(2)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
+
+                Menu {
+                    ForEach(available) { mode in
+                        Button {
+                            selectDisplay(mode)
+                        } label: {
+                            if mode == selected {
+                                Label(mode.title, systemImage: "checkmark")
+                            } else {
+                                Text(mode.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Label(selected.title, systemImage: selected.systemImage)
+                        .labelStyle(.iconOnly)
+                }
+                .menuStyle(.borderlessButton)
+            }
+            .fixedSize()
+            Button("Chart availability", systemImage: "questionmark.circle") {
+                showsChartHelp.toggle()
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
-            .disabled(!cell.isRunnable || cell.query.isRunning)
-
-            actionsMenu
+            .help("Why are some chart types unavailable?")
+            .popover(isPresented: $showsChartHelp) {
+                ChartAvailabilityHelp(availability: availability)
+            }
         }
+        .fixedSize()
+    }
+
+    private func selectDisplay(_ mode: QuickDisplayMode) {
+        if let draft {
+            cell.editorText = draft
+            self.draft = nil
+        }
+        cell.configurationText = NrqlCellSource.updating(
+            "chart", values: [mode.id], in: cell.configurationText
+        )
+        onFocus()
     }
 
     private var aiAssistButton: some View {
@@ -1032,6 +1127,20 @@ struct CellResultView: View {
                         resizeHandle
                     }
                 }
+            }
+        case .sqlLoaded(let result):
+            if query.format?.hidesChart == true {
+                Text("\(result.rowCount) rows (chart hidden)")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if query.format?.type == nil || query.format?.type == .table
+                || !ChartAvailability(result: query, kind: .sql).availableTypes.contains(query.format?.type ?? .table) {
+                SQLTableView(result: result)
+                    .frame(height: CGFloat(query.format?.heightInLines ?? 20) * 15)
+            } else if let container = query.resultContainer {
+                ConfigurableChartView(resultsContainer: container, format: displayedFormat)
+                    .withoutConfiguration()
+                    .documentSized()
+                    .id(displayedFormat)
             }
         case .jsonLoaded(let value):
             ForEach(Array(value.graphQLErrors.enumerated()), id: \.offset) { _, message in

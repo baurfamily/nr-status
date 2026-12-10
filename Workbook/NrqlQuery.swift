@@ -17,6 +17,7 @@ import CryptoKit
         case idle
         case running
         case loaded(NrdbResultContainer)
+        case sqlLoaded(SQLResult)
         case jsonLoaded(JSONValue)
         case consoleLoaded
         case failed(String)
@@ -38,6 +39,7 @@ import CryptoKit
     var kind: NrqlCellKind
     
     var isScript: Bool { kind == .lua }
+    var isSQL: Bool { kind == .sql }
 
     // Chart settings from the cell's configuration fence, if it has one.
     private(set) var format: ChartFormat?
@@ -103,7 +105,23 @@ import CryptoKit
     // the data from the last successful run; nil while a new run is in flight
     var resultContainer: NrdbResultContainer? {
         if case .loaded(let container) = state { return container }
+        if case .sqlLoaded(let result) = state { return result.resultContainer() }
         return nil
+    }
+
+    var resultRowCount: Int? {
+        switch state {
+        case .loaded(let container): return container.data.count
+        case .sqlLoaded(let result): return result.rowCount
+        default: return nil
+        }
+
+    }
+
+    var hasChartResult: Bool {
+        if case .loaded = state { return true }
+        if case .sqlLoaded = state { return true }
+        return false
     }
 
     var jsonResult: JSONValue? {
@@ -114,6 +132,7 @@ import CryptoKit
     var hasResult: Bool {
         if case .jsonLoaded = state { return true }
         if case .consoleLoaded = state { return true }
+        if case .sqlLoaded = state { return true }
         return resultContainer != nil
     }
 
@@ -169,13 +188,16 @@ import CryptoKit
             let heading = kind.unwrap(text).split(separator: "\n").first { $0.hasPrefix("#") }
             return heading.map { $0.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces) } ?? "Markdown"
         }
-        let defaultTitle = kind == .nerdgraph ? "Nerdgraph Query" : isScript ? "Lua Script" : "NRQL Query"
+        let defaultTitle = kind == .nerdgraph ? "Nerdgraph Query"
+            : isScript ? "Lua Script"
+            : isSQL ? "SQL Query"
+            : "NRQL Query"
         if let title = format?.title { return title }
         guard format == nil else { return defaultTitle }
         let code = kind == .nerdgraph ? NerdgraphCellSource(stored: text).query : kind.unwrap(text)
         guard let first = code.components(separatedBy: "\n").first else { return defaultTitle }
         let titleString = first.trimmingCharacters(in: .whitespaces)
-        let prefix = kind == .nerdgraph ? "#" : isScript ? "--" : "//"
+        let prefix = kind == .nerdgraph ? "#" : isScript || isSQL ? "--" : "//"
         guard titleString.hasPrefix(prefix), !titleString.hasPrefix("--[[") else { return defaultTitle }
         let title = titleString.dropFirst(prefix.count).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return defaultTitle }
@@ -205,7 +227,8 @@ import CryptoKit
     /// `defaults` supplies document settings for routing and the Lua `config` global.
     @MainActor func getData(
         results: [LuaRuntime.PriorResult] = [], defaults: NrqlConnection = NrqlConnection(),
-        profiles: NerdgraphProfiles = .shared, session: URLSession = .shared
+        profiles: NerdgraphProfiles = .shared, session: URLSession = .shared,
+        workingDirectory: URL? = nil
     ) async {
         guard !Task.isCancelled else { return }
         let id = UUID()
@@ -225,6 +248,29 @@ import CryptoKit
         
         do {
             let options = try options.get()
+#if !WORKBOOK_WIDGET
+            if kind == .sql {
+                guard NrqlCellSource.value("connection", in: source.configuration ?? "").isEmpty else {
+                    throw NrqlConnection.ConfigurationError(
+                        message: "External SQL connections are not yet supported."
+                    )
+                }
+                let timeout = try source.nrqlTimeout() ?? SQLRuntime.defaultTimeout
+                let value = try await SQLRuntime.runAsync(
+                    nrql, results: results, config: defaults,
+                    mapping: .init(configuration: source.configuration ?? ""),
+                    workingDirectory: workingDirectory,
+                    timeout: timeout
+                )
+                guard !Task.isCancelled, executionID == id else { return }
+                setState(.sqlLoaded(SQLResult(value: value)))
+                return
+            }
+#else
+            if kind == .sql {
+                throw NrqlConnection.ConfigurationError(message: "SQL cells are not available in widgets.")
+            }
+#endif
             guard !console || script != nil else {
                 throw NrqlConnection.ConfigurationError(message: "Console display is only available for Lua cells.")
             }
@@ -373,7 +419,7 @@ import CryptoKit
         failedBindingResponse = response
         self.printedOutput = printedOutput
         switch newState {
-        case .loaded, .jsonLoaded, .consoleLoaded:
+        case .loaded, .sqlLoaded, .jsonLoaded, .consoleLoaded:
             loadedAt = Date()
             loadedConnection = connection
             loadedDocumentConfig = documentConfig
@@ -400,7 +446,7 @@ import CryptoKit
             nrql = source.operation
             return
         }
-        guard kind == .nrql || kind == .lua else {
+        guard kind == .nrql || kind == .lua || kind == .sql else {
             format = nil
             script = nil
             nrql = ""
@@ -412,6 +458,11 @@ import CryptoKit
         if kind == .lua {
             script = body
             nrql = ""
+            return
+        }
+        if kind == .sql {
+            script = nil
+            nrql = body
             return
         }
         script = nil

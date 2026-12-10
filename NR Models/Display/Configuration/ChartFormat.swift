@@ -30,6 +30,10 @@ struct ChartFormat: Equatable, Hashable {
     var showsBindings = false
     var showsConsole = false
     var attributes: Set<String>?
+    var xField: String?
+    var seriesFields: Set<String>?
+    var facetField: String?
+    var valueField: String?
 
     /// The attribute names each chart type understands; `apply` is the source of truth for what they do.
     static let attributeNames: [ChartType: [String]] = [
@@ -79,6 +83,14 @@ struct ChartFormat: Equatable, Hashable {
                 format.heightInLines = Int(value).flatMap { $0 > 0 ? $0 : nil }
             case "attributes":
                 format.attributes = parseAttributes(rawValue)
+            case "x", "facet", "value":
+                let scalar = (try? yaml.scalarValue(key)) ?? ""
+                guard !scalar.isEmpty else { continue }
+                if key == "x" { format.xField = scalar }
+                if key == "facet" { format.facetField = scalar }
+                if key == "value" { format.valueField = scalar }
+            case "series":
+                format.seriesFields = Set((try? yaml.values("series")) ?? [])
             default:
                 // unknown keys are left alone for later features
                 continue
@@ -91,6 +103,14 @@ struct ChartFormat: Equatable, Hashable {
         config.heightInLines = heightInLines
         if let type, config.chartTypes.contains(type) {
             config.chartType = type
+        }
+        if let selected = seriesFields ?? valueField.map({ [$0] }) {
+            for index in config.fields.indices {
+                config.fields[index].isSelected = selected.contains(config.fields[index].id)
+            }
+        }
+        if let xField, config.allFields.contains(where: { $0.id == xField }) {
+            config.plot.xField = xField
         }
         guard let attributes else { return }
         func on(_ name: String) -> Bool { attributes.contains(name) }

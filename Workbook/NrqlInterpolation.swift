@@ -92,7 +92,7 @@ enum NrqlInterpolation {
         return value
     }
 
-    private static func evaluateValue(
+    static func evaluateValue(
         _ expression: String, results: [LuaRuntime.PriorResult], config: NrqlConnection
     ) throws -> LuaValue {
         do {

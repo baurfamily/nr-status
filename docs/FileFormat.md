@@ -15,6 +15,7 @@ configuration, not fetched results or execution state.
 | `nrql` fence | An NRQL query |
 | `graphql` or `nerdgraph` fence | A NerdGraph query |
 | `lua` fence | A Lua script |
+| `sql` fence | A DuckDB SQL cell |
 | Leading `---` block | YAML document configuration; optional, at the very top |
 | `cell_config` fence | YAML configuration for the immediately following code or Markdown cell |
 | `variables` fence after GraphQL | JSON input variables belonging to that GraphQL cell |
@@ -100,7 +101,7 @@ The [cell references](README.md#cell-reference) list applicable options.
 ## Titles and widget identities
 
 Without a `cell_config` fence, a code cell's first comment can supply its title:
-`//` for NRQL, `--` for Lua, or `#` for GraphQL. Any cell configuration—even an
+`//` for NRQL, `--` for Lua/SQL, or `#` for GraphQL. Any cell configuration—even an
 empty fence—disables that fallback; use `title:` instead.
 
 Publishing adds a `widget-id` to the cell's configuration. Keep it when editing

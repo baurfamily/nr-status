@@ -72,11 +72,25 @@ struct ConfigurationYAML {
         return value.null == nil ? scalar.string : nil
     }
 
+    func mapping(_ key: String) throws -> [String: String]? {
+        guard let value = fields.first(where: { $0.key == key })?.value else { return nil }
+        guard let mapping = value.mapping else {
+            throw ConfigurationError(message: "'\(key)' must be a mapping.")
+        }
+        return try Dictionary(uniqueKeysWithValues: mapping.map { field in
+            guard let name = field.key.scalar?.string, let value = field.value.scalar?.string else {
+                throw ConfigurationError(message: "'\(key)' fields must be scalar values.")
+            }
+            return (name, field.value.null == nil ? value : "")
+        })
+    }
+
     func mappings(_ key: String) throws -> [[String: String]] {
         guard let value = fields.first(where: { $0.key == key })?.value else { return [] }
         guard let sequence = value.sequence else {
             throw ConfigurationError(message: "'\(key)' must be an array of mappings.")
         }
+
         return try sequence.map { node in
             guard let mapping = node.mapping else {
                 throw ConfigurationError(message: "Each '\(key)' entry must be a mapping.")
@@ -119,7 +133,15 @@ struct ConfigurationYAML {
         let nodes = mappings.map { fields in
             Node(fields.map { (Node($0.0), Node($0.1, Tag(.str))) })
         }
+
         return try updating(key, replacement: nodes.isEmpty ? nil : Node(nodes))
+    }
+
+    func updating(_ key: String, mapping: [(String, String)]) throws -> String {
+        let replacement = mapping.isEmpty
+            ? nil
+            : Node(mapping.map { (Node($0.0), Node($0.1, Tag(.str))) })
+        return try updating(key, replacement: replacement)
     }
 
     func overlaying(_ overrides: ConfigurationYAML) throws -> String {

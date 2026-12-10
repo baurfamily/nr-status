@@ -51,6 +51,12 @@ COPY (
 Paths that escape the workbook folder, network URLs, extension installation, database attachment, and
 external credentials are rejected. File access is unavailable for an untitled/unsaved workbook.
 
+`COPY TO` is part of user-authored SQL and follows this confinement. **Save
+Result As…** is a separate, explicitly authorized export of the current result:
+it does not execute SQL and can write to destinations chosen in the macOS save
+panel. Recurring result exports require a matching local authorization, while
+`COPY TO` remains governed by the SQL path policy.
+
 ## Results and charts
 
 The last statement that returns rows becomes the result. Numeric columns are chartable. String columns

@@ -160,6 +160,37 @@ struct DocumentView: View {
                         connectionSource: { document.connection },
                         onRun: { document.runCell(cell.id) },
                         onAssist: { aiTarget = AIAssist.Target(cellID: cell.id, originalText: cell.query.text) },
+                        onSaveResult: {
+                            Task { @MainActor in
+                                do {
+                                    let existing = try ResultExporter.configuration(in: cell.configurationText)
+                                    guard let result = try await ResultExporter.saveAs(
+                                        query: cell.query, workbook: sourceURL,
+                                        recurring: existing?.update == true
+                                    ) else { return }
+                                    cell.configurationText = try ResultExporter.updating(
+                                        result.recurringConfiguration, in: cell.configurationText
+                                    )
+                                } catch {
+                                    configurationError = error.localizedDescription
+                                }
+                            }
+                        },
+                        onDisableResultExport: {
+                            do {
+                                cell.configurationText = try ResultExporter.updating(
+                                    nil, in: cell.configurationText
+                                )
+                            } catch {
+                                configurationError = error.localizedDescription
+                            }
+                        },
+                        onRevealResultExport: {
+                            guard let configuration = try? ResultExporter.configuration(
+                                in: cell.configurationText
+                            ) else { return }
+                            ResultExporter.reveal(configuration: configuration, workbook: sourceURL)
+                        },
                         pendingTitles: document.pendingDependencies(for: cell.id, stale: stale).map(\.query.title),
                         canPerform: { document.canPerform($0, on: cell.id) },
                         onAction: { document.perform($0, on: cell.id) },
@@ -404,6 +435,9 @@ struct CellView: View {
     let connectionSource: () -> Result<NrqlConnection, Error>
     let onRun: () -> Void
     let onAssist: () -> Void
+    let onSaveResult: () -> Void
+    let onDisableResultExport: () -> Void
+    let onRevealResultExport: () -> Void
     let pendingTitles: [String]
     let canPerform: (NRQL_EditorDocument.CellAction) -> Bool
     let onAction: (NRQL_EditorDocument.CellAction) -> Void
@@ -433,6 +467,7 @@ struct CellView: View {
     @State private var showsSentQuery = false
     @State private var showsWarnings = false
     @State private var showsChartHelp = false
+    @State private var showsCacheStatus = false
     // what the editor shows while typing; copied into the document after a pause so each
     // keystroke doesn't refresh the editor (which would break its undo coalescing)
     @State private var draft: String?
@@ -458,6 +493,9 @@ struct CellView: View {
         }
         if let cacheError = cell.query.cacheError {
             messages.append("Result cache could not be updated: \(cacheError)")
+        }
+        if let exportError = cell.query.resultExportError {
+            messages.append("Result export: \(exportError)")
         }
         return messages
     }
@@ -815,7 +853,7 @@ struct CellView: View {
             ? (cell.isCollapsed ? "Show config" : "Hide config")
             : (cell.isCollapsed ? "Show query" : "Hide query")
         return Button(title, systemImage: cell.isCollapsed ? "chevron.right" : "chevron.down") {
-            cell.isCollapsed.toggle()
+            cell.setCollapsed(!cell.isCollapsed)
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
@@ -828,16 +866,7 @@ struct CellView: View {
 
                 Text(cell.query.title)
                     .font(.headline)
-                if cell.query.resultIsCached, let loadedAt = cell.query.loadedAt {
-                    Label(
-                        "Cached\(cell.query.resultCacheIsStale ? " · Out of date" : "") "
-                            + loadedAt.formatted(date: .omitted, time: .shortened),
-                        systemImage: "externaldrive"
-                    )
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .help("Showing the last cached result. Run the cell to refresh it.")
-                }
+                outputStatusButton
                 publicationBadge
                 Spacer(minLength: 8)
 
@@ -899,8 +928,69 @@ struct CellView: View {
 
                 actionsMenu
             }
-            if cell.query.hasChartResult {
+            if cell.query.hasChartResult && !showsChartSettings {
                 chartSelector
+            }
+        }
+    }
+
+    @ViewBuilder private var outputStatusButton: some View {
+        let export = try? ResultExporter.configuration(in: cell.configurationText)
+        if cell.query.resultIsCached || export != nil || cell.query.resultExportError != nil {
+            Button("Cached result and saved output", systemImage: "externaldrive") {
+                showsCacheStatus.toggle()
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .onHover { if $0 { showsCacheStatus = true } }
+            .popover(isPresented: $showsCacheStatus) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if cell.query.resultIsCached, let loadedAt = cell.query.loadedAt {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(loadedAt, format: .relative(presentation: .named))
+                            Text(loadedAt.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(cell.query.resultCacheIsStale
+                                 ? "Out of date. Run the cell to refresh it."
+                                 : "Restored from the local workbook cache.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if let export {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(export.format.rawValue.uppercased()) result export")
+                            Text(export.path)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if let exportedAt = cell.query.resultExportedAt {
+                                Text("Saved \(exportedAt.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if export.update, cell.query.resultExportError != nil {
+                                Text("Needs authorization or could not be updated.")
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                            }
+                            HStack {
+                                Button("Save Again", action: onSaveResult)
+                                Button("Reveal in Finder", action: onRevealResultExport)
+                                if export.update {
+                                    Button("Disable recurring save", action: onDisableResultExport)
+                                }
+                            }
+                        }
+                    } else if cell.query.resultExportError != nil {
+                        Text("The last result export did not complete.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+                .padding()
+                .frame(width: 320, alignment: .leading)
             }
         }
     }
@@ -909,16 +999,18 @@ struct CellView: View {
         let availability = ChartAvailability(result: cell.query, kind: cell.kind)
         let available = availability.availableModes
         let configured = NrqlCellSource.value("chart", in: cell.configurationText).lowercased()
-        let selected = available.first(where: { $0.id == configured })
-            ?? (cell.kind == .sql
-                ? .chart(.table)
-                : availability.availableTypes.first.map(QuickDisplayMode.chart) ?? .chart(.table))
+        let selected: QuickDisplayMode? = configured == "none"
+            ? nil
+            : available.first(where: { $0.id == configured })
+                ?? (cell.kind == .sql
+                    ? .chart(.table)
+                    : availability.availableTypes.first.map(QuickDisplayMode.chart) ?? .chart(.table))
         HStack(spacing: 4) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 2) {
                     ForEach(available) { mode in
                         Button {
-                            selectDisplay(mode)
+                            selectDisplay(mode, currentlySelected: mode == selected)
                         } label: {
                             Image(systemName: mode.systemImage)
                         }
@@ -942,7 +1034,7 @@ struct CellView: View {
                 Menu {
                     ForEach(available) { mode in
                         Button {
-                            selectDisplay(mode)
+                            selectDisplay(mode, currentlySelected: mode == selected)
                         } label: {
                             if mode == selected {
                                 Label(mode.title, systemImage: "checkmark")
@@ -952,7 +1044,10 @@ struct CellView: View {
                         }
                     }
                 } label: {
-                    Label(selected.title, systemImage: selected.systemImage)
+                            Label(
+                                selected?.title ?? "Display hidden",
+                                systemImage: selected?.systemImage ?? "eye.slash"
+                            )
                         .labelStyle(.iconOnly)
                 }
                 .menuStyle(.borderlessButton)
@@ -971,13 +1066,13 @@ struct CellView: View {
         .fixedSize()
     }
 
-    private func selectDisplay(_ mode: QuickDisplayMode) {
+    private func selectDisplay(_ mode: QuickDisplayMode, currentlySelected: Bool = false) {
         if let draft {
             cell.editorText = draft
             self.draft = nil
         }
         cell.configurationText = NrqlCellSource.updating(
-            "chart", values: [mode.id], in: cell.configurationText
+            "chart", values: [currentlySelected ? "none" : mode.id], in: cell.configurationText
         )
         cell.query.text = cell.text
         onFocus()
@@ -1017,6 +1112,12 @@ struct CellView: View {
 
     private var actionsMenu: some View {
         Menu("Cell Actions", systemImage: "ellipsis") {
+            if !ResultExporter.formats(for: cell.query).isEmpty {
+                Button("Save Result As…", systemImage: "square.and.arrow.down") {
+                    onSaveResult()
+                }
+                Divider()
+            }
             if cell.kind == .config {
                 Button("Publish All Widgets...", action: onPublishAll)
                     .disabled(!canPublishAll)

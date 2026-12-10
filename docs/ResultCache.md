@@ -22,7 +22,8 @@ separate cache directories.
 
 - Only successful results are cached.
 - A failed run does not replace the last successful cache.
-- Reopened cells show a **Cached** badge and their previous result.
+- Reopened cells show a disk icon and their previous result. Hover or activate
+  it to see the relative snapshot age, exact timestamp, and stale reason.
 - Opening a workbook does not rerun queries automatically.
 - Editing a cell changes its cache identity, so an old result is not restored.
 - Run the cell to refresh and replace its cache.
@@ -37,3 +38,8 @@ document toolbar to remove this workbook's saved cache, or **Settings > Cache >
 Clear All Cached Results** for all tracked caches.
 
 Cache files are not included in `.nrmd` exports.
+
+The cache is derived internal data, separate from an explicit result export.
+The same compact disk popover also reports recurring saved-file status without
+revealing its local authorization bookmark. Use **Reveal in Finder** there only
+when you want to locate the user-created CSV, TSV, or TXT artifact.

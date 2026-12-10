@@ -248,6 +248,42 @@ struct NrdbTests {
         #expect(TableValueFormatter.numberDisplay(1.25) == "1.25")
     }
 
+    @Test func resultExportConfigurationRoundTripsAndUsesRelativePaths() throws {
+        let workbook = URL(fileURLWithPath: "/tmp/workbook/Queries.nrmd")
+        let destination = URL(fileURLWithPath: "/tmp/workbook/reports/results.csv")
+        #expect(ResultExporter.storedPath(destination, workbook: workbook) == "reports/results.csv")
+        #expect(ResultExporter.storedPath(
+            URL(fileURLWithPath: "/tmp/elsewhere/results.csv"), workbook: workbook
+        ) == "/tmp/elsewhere/results.csv")
+
+        let configuration = ResultExporter.Configuration(
+            format: .csv, path: "reports/results.csv", update: true
+        )
+        let text = try ResultExporter.updating(configuration, in: "title: Example")
+        #expect(try ResultExporter.configuration(in: text) == configuration)
+        #expect(try ResultExporter.updating(nil, in: text) == "title: Example")
+        #expect(configuration.destination(for: workbook) == destination)
+    }
+
+    @MainActor @Test func resultExportFormatsNRQLTablesAndLuaConsole() throws {
+        let container = try container(results: """
+            [{"beginTimeSeconds":1700000000,"endTimeSeconds":1700000060,"facet":"API","count":1.0,"label":"a,b"}]
+            """)
+        let query = NrqlQuery(from: "```nrql\nSELECT 1\n```")
+        query.setState(.loaded(container))
+        let csv = try #require(String(data: ResultExporter.data(for: query, format: .csv), encoding: .utf8))
+        #expect(csv.contains("Timestamp,Facet"))
+        #expect(csv.contains("API,1,\"a,b\""))
+        #expect(csv.contains("1700000000000") == false)
+
+        let lua = NrqlQuery(from: "```cell_config\nchart: console\n```\n```lua\nprint('done')\n```")
+        lua.setState(.consoleLoaded, printedOutput: ["first", "second"])
+        #expect(
+            String(data: try ResultExporter.data(for: lua, format: .txt), encoding: .utf8)
+                == "first\nsecond"
+        )
+    }
+
     @Test func tableCopyEscapesTSVAndCSV() {
         #expect(TableValueFormatter.tsv([["a\tb", "line\nbreak"]]) == "a b\tline break")
         #expect(TableValueFormatter.csv([["a,b", "say \"yes\""]]) == "\"a,b\",\"say \"\"yes\"\"\"")

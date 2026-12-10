@@ -63,6 +63,9 @@ import CryptoKit
     private(set) var resultIsCached = false
     private(set) var resultCacheIsStale = false
     private(set) var cacheError: String?
+    private(set) var resultExportPath: String?
+    private(set) var resultExportedAt: Date?
+    private(set) var resultExportError: String?
     private(set) var runStartedAt: Date?
     private(set) var runStage = ""
 
@@ -457,6 +460,7 @@ import CryptoKit
                 resultIsCached = false
                 resultCacheIsStale = false
                 cacheError = nil
+                resultExportError = nil
             }
         }
         state = newState
@@ -464,6 +468,12 @@ import CryptoKit
 
     @MainActor func setCacheError(_ message: String?) {
         cacheError = message
+    }
+
+    @MainActor func setResultExportStatus(path: String?, writtenAt: Date?, error: String?) {
+        resultExportPath = path ?? resultExportPath
+        if let writtenAt { resultExportedAt = writtenAt }
+        resultExportError = error
     }
 
     @MainActor private func setRunStage(_ stage: String) {

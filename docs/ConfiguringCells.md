@@ -33,7 +33,8 @@ configure a cell before running it.
 | Title | Set the heading independently of any binding |
 | Variable binding / Whole response variable | Name the complete NRQL/Lua/SQL result or GraphQL response (`var`) |
 | Account IDs | Override NRQL routing for this cell |
-| Hide query on open and export | Start code collapsed; exclude code from HTML/PDF |
+| Hide query on open and export | Exclude code from HTML/PDF and retain the legacy opening-collapse default when `collapsed` is absent |
+| Collapsed on open | Persist the code cell's expanded or collapsed state |
 | Display | Automatic chart, explicit chart type, JSON, Hidden, Lua Console, or GraphQL Bindings |
 | Chart height (lines) | Positive whole display lines; leave blank for Auto |
 

@@ -1,4 +1,4 @@
-# Cell toolbar and result export — Spec (DRAFT, awaiting review)
+# Cell toolbar and result export — Spec (approved)
 
 ## Goal
 

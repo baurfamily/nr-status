@@ -87,18 +87,18 @@ struct CellConfigurationTests {
         #expect(document.cells[0].isCollapsed)
         #expect(document.cells[0].isRunnable)
 
-        document.cells[0].isCollapsed = false
-        #expect(document.text == text + "\n")
+        document.cells[0].setCollapsed(false)
+        #expect(document.text.contains("collapsed: false"))
         #expect(document.cells[0].query.format?.hidesQuery == true)
-        #expect(NRQL_EditorDocument(text: document.text).cells[0].isCollapsed)
+        #expect(!NRQL_EditorDocument(text: document.text).cells[0].isCollapsed)
 
         document.cells[0].configurationText = "query: show"
         #expect(!document.cells[0].isCollapsed)
-        document.cells[0].isCollapsed = true
-        #expect(!NRQL_EditorDocument(text: document.text).cells[0].isCollapsed)
+        document.cells[0].setCollapsed(true)
+        #expect(NRQL_EditorDocument(text: document.text).cells[0].isCollapsed)
         document.cells[0].configurationText = "query: hide"
-        #expect(document.cells[0].isCollapsed)
-        document.cells[0].isCollapsed = false
+        #expect(NRQL_EditorDocument(text: document.text).cells[0].isCollapsed)
+        document.cells[0].setCollapsed(false)
         document.cells[0].configurationText = "query: hide\ntitle: Changed"
         #expect(!document.cells[0].isCollapsed)
         #expect(document.cells[0].editorText == code)
@@ -1390,7 +1390,7 @@ struct NrqlClearResultsTests {
     }
 
     @Test func clearCancelsQueuedRunsAcrossDocumentCopiesAndAllowsRerunning() async {
-        let document = NRQL_EditorDocument(text: "```lua\nreturn { rows = { { count = 1 } } }\n```\n\n```lua\nreturn { rows = { { count = 2 } } }\n```")
+        var document = NRQL_EditorDocument(text: "```lua\nreturn { rows = { { count = 1 } } }\n```\n\n```lua\nreturn { rows = { { count = 2 } } }\n```")
         let run = document.runAllQueries()
         let copy = document
         copy.clearResults()

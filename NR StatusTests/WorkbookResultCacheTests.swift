@@ -56,7 +56,7 @@ struct WorkbookResultCacheTests {
 
     @Test @MainActor func documentRunWritesCacheAndReopenRestoresIt() async throws {
         try await withTemporarySettings(enabled: true) { _, workbook in
-            let document = NRQL_EditorDocument(
+            var document = NRQL_EditorDocument(
                 text: "```lua\nreturn { rows = { { count = 3 } } }\n```"
             )
             document.useSourceURL(workbook)

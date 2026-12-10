@@ -12,6 +12,7 @@ chart: line
 height: 16
 attributes: [smoothed, lines, points]
 query: hide
+collapsed: false
 ```
 ```nrql
 SELECT count(*) FROM Transaction TIMESERIES
@@ -27,6 +28,7 @@ SELECT count(*) FROM Transaction TIMESERIES
 | `attributes` | A YAML list of chart-specific tokens, or a scalar separated by spaces/commas |
 | `height` | Positive whole display lines, **15 points per line**; omit or use `auto` for automatic sizing |
 | `query` | `hide` starts code collapsed and excludes it from HTML/PDF exports; omit or use `show` to include code |
+| `collapsed` | Persist `true` or `false` as the code cell's open state; when absent, `query` and cell kind provide the existing default |
 
 For SQL, numeric columns become chart values, string columns are mapped to
 facets, and the first parseable date/timestamp column becomes the time axis.
@@ -43,9 +45,13 @@ After a result loads, the cell header offers Table plus each chart type supporte
 by its current shape. The adjacent `?` button explains why omitted chart types are
 unavailable. SQL starts in Table mode unless `chart:` explicitly chooses a chart.
 Header selections persist to `cell_config` and do not rerun the cell.
+Clicking the currently selected display mode writes `chart: none` and hides the
+result. Clicking any mode while hidden shows it. The settings sidebar owns
+display selection while it is open, so the compact header selector is hidden.
 
 `query: hide` does not follow live expand/collapse state. Manually expanding
-code does not include it in an export when this setting is active.
+code does not include it in an export when this setting is active. The separate
+`collapsed` setting follows the **Show/Hide Query** button and controls reopening.
 
 Chart choices depend on result shape. Automatic chooses an appropriate
 supported type; an incompatible explicit chart type does not force that chart.

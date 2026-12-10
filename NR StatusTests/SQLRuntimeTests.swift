@@ -327,6 +327,43 @@ struct SQLRuntimeTests {
         #expect(container.prefersTable)
     }
 
+    @Test @MainActor func timestampAndDurationSQLAllowsLineChart() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try (
+            ["Timestamp,Duration"] +
+            (0..<100).map { index in "\"December 09, 2026 0:\\(index % 60):00\",0.1" }
+        ).joined(separator: "\n").write(
+            to: folder.appendingPathComponent("table.csv"), atomically: true, encoding: .utf8
+        )
+        let result = try await SQLRuntime.runAsync(
+            "SELECT timestamp, duration FROM 'table.csv' LIMIT 100",
+            results: [], config: NrqlConnection(), workingDirectory: folder, timeout: 30
+        )
+        let native = SQLResult(value: result)
+        #expect(native.hasTimeColumn)
+        #expect(native.numericColumnNames.contains("Duration"))
+        #expect(ChartType.cases(for: native.chartShape).contains(.line))
+
+        let query = NrqlQuery(from: "```sql\nSELECT timestamp, duration FROM 'table.csv' LIMIT 100\n```", kind: .sql)
+        query.setState(.sqlLoaded(native))
+        let availability = ChartAvailability(result: query, kind: .sql)
+        #expect(availability.availableModes.contains(.chart(.line)))
+        var cell = NrqlCell(text: "```sql\nSELECT timestamp, duration FROM 'table.csv' LIMIT 100\n```")
+        cell.configurationText = "chart: line"
+        cell.query.text = cell.text
+        #expect(cell.query.format?.type == .line)
+        cell.query.setState(.sqlLoaded(native))
+        #expect(
+            ChartAvailability(result: cell.query, kind: .sql).availableTypes.contains(
+                cell.query.format?.type ?? .table
+            )
+        )
+        #expect(cell.query.resultContainer.map { ChartType.cases(for: $0).contains(.line) } == true)
+    }
+
     @Test func SQLCellKeepsNativeTableResultUntilChartIsRequested() async throws {
         let query = NrqlQuery(from: "```sql\nSELECT 1 AS value\n```", kind: .sql)
         await query.getData(workingDirectory: nil)

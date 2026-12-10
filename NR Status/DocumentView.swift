@@ -979,6 +979,7 @@ struct CellView: View {
         cell.configurationText = NrqlCellSource.updating(
             "chart", values: [mode.id], in: cell.configurationText
         )
+        cell.query.text = cell.text
         onFocus()
     }
 

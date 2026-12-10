@@ -32,7 +32,7 @@ COPY (
     duration
   FROM transactions
   ORDER BY timestamp DESC
-) TO './transactions.txt' (FORMAT CSV, HEADER, DELIMITER '|');
+) TO './transactions.csv' (FORMAT CSV, HEADER);
 ```
 
 The output is pipe-delimited text. Change `LIMIT`, selected columns, sort order,

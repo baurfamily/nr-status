@@ -276,7 +276,17 @@ struct DocumentView: View {
                 .help("Inspect variable bindings throughout this workbook")
                 .accessibilityIdentifier("show-workbook-bindings")
             Button("Clear Results", systemImage: "eraser") { document.clearResults() }
-                .help("Clear all cached results and charts in this document")
+                .help("Clear in-memory results and charts in this document")
+            Button("Clear Disk Cache", systemImage: "externaldrive.badge.xmark") {
+                guard let sourceURL else { return }
+                do {
+                    try WorkbookResultCache.clear(for: sourceURL)
+                } catch {
+                    configurationError = error.localizedDescription
+                }
+            }
+            .help("Delete cached results saved beside or for this workbook")
+            .disabled(sourceURL == nil)
             Button("Run All", systemImage: "play.fill") { document.runAllQueries() }
                 .help("Run every query in this document")
                 .disabled(!document.cells.contains { $0.isRunnable })
@@ -445,6 +455,9 @@ struct CellView: View {
         if cell.query.hasResult, let chart = cell.query.format?.type,
            !ChartAvailability(result: cell.query, kind: cell.kind).availableTypes.contains(chart) {
             messages.append("The configured \(chart.rawValue) chart is not valid for this result; showing Table.")
+        }
+        if let cacheError = cell.query.cacheError {
+            messages.append("Result cache could not be updated: \(cacheError)")
         }
         return messages
     }
@@ -815,6 +828,16 @@ struct CellView: View {
 
                 Text(cell.query.title)
                     .font(.headline)
+                if cell.query.resultIsCached, let loadedAt = cell.query.loadedAt {
+                    Label(
+                        "Cached\(cell.query.resultCacheIsStale ? " · Out of date" : "") "
+                            + loadedAt.formatted(date: .omitted, time: .shortened),
+                        systemImage: "externaldrive"
+                    )
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .help("Showing the last cached result. Run the cell to refresh it.")
+                }
                 publicationBadge
                 Spacer(minLength: 8)
 
@@ -956,6 +979,7 @@ struct CellView: View {
         cell.configurationText = NrqlCellSource.updating(
             "chart", values: [mode.id], in: cell.configurationText
         )
+        cell.query.text = cell.text
         onFocus()
     }
 

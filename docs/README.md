@@ -6,6 +6,7 @@
 - [AI Assist](AIAssist.md): draft cells with your own CLI, with source review and no chat interface.
 - [Configuration controls](ConfiguringCells.md): document and cell sidebars, display modes, and chart resizing.
 - [Publishing widgets](PublishingWidgets.md): publish, update, recover, and remove desktop widgets.
+- [Result cache](ResultCache.md): offline restore, cache locations, privacy, and clearing cached data.
 
 ## Workbook reference
 
@@ -29,6 +30,7 @@
 
 - [Chart samples](examples/ChartSamples.nrmd): every chart type, with fixed offline data.
 - [Bindings walkthrough](examples/Bindings.nrmd): real NerdGraph queries, literal and extracted bindings, and connected Lua reports.
+- [Transaction export](examples/TransactionExport.nrmd): bind an NRQL Transaction result and export it to a sibling text file with DuckDB.
 - [Busiest app](examples/BusiestApp.nrmd): a connected-query example requiring New Relic access.
 - [Screenshot capture guide](Screenshots.md).
 - [Development and widget troubleshooting](Development.md).

@@ -7,6 +7,11 @@ frontmatter, and fenced cells.
 You can edit it in NR Status or a text editor. Saved files contain source and
 configuration, not fetched results or execution state.
 
+When result caching is enabled, a workbook named `My Workbook.nrmd` may have a
+hidden `.My Workbook.cache` sibling containing one cached result per runnable
+cell. Cache folders are derived local artifacts, not part of the `.nrmd` format.
+See [Result cache](ResultCache.md).
+
 ## Cell boundaries
 
 | Text | Meaning |

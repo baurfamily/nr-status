@@ -139,6 +139,7 @@ struct NRQL_EditorDocument: FileDocument {
     private final class Execution {
         @MainActor var tasks: [UUID: Task<Void, Never>] = [:]
         @MainActor var workingDirectory: URL?
+        @MainActor var sourceURL: URL?
     }
     private let execution = Execution()
 
@@ -174,6 +175,31 @@ struct NRQL_EditorDocument: FileDocument {
 
     @MainActor func useSourceURL(_ url: URL?) {
         execution.workingDirectory = url?.deletingLastPathComponent()
+        execution.sourceURL = url
+        guard let url else { return }
+        let identities = cacheIdentities()
+        Task {
+            let entries = await Task.detached {
+                WorkbookResultCache.entries(for: identities, workbook: url)
+            }.value
+            guard !Task.isCancelled, execution.sourceURL == url else { return }
+            for (ordinal, entry) in entries {
+                let runnable = runnableCells()
+                let index = ordinal - 1
+                guard runnable.indices.contains(index), !runnable[index].query.isRunning,
+                      !runnable[index].query.hasResult else { continue }
+                let cell = runnable[index]
+                try? WorkbookResultCache.restore(entry, into: cell.query)
+            }
+        }
+    }
+
+    private func runnableCells() -> [NrqlCell] { cells.filter(\.isRunnable) }
+
+    private func cacheIdentities() -> [WorkbookResultCache.CellIdentity] {
+        runnableCells().enumerated().map {
+            .init(ordinal: $0.offset + 1, sourceHash: WorkbookResultCache.sourceHash($0.element))
+        }
     }
 
     var focusedCell: NrqlCell? {
@@ -456,6 +482,7 @@ struct NRQL_EditorDocument: FileDocument {
         let connection = connection
         let execution = execution
         let workingDirectory = execution.workingDirectory
+        let sourceURL = execution.sourceURL
         let id = UUID()
         let task = Task {
             defer { execution.tasks[id] = nil }
@@ -467,6 +494,21 @@ struct NRQL_EditorDocument: FileDocument {
                         results: Self.priorResults(in: all), defaults: defaults,
                         workingDirectory: workingDirectory
                     )
+                    guard cell.query.hasResult, let sourceURL else { continue }
+                    let runnable = all.filter(\.isRunnable)
+                    guard let ordinal = runnable.firstIndex(where: { $0.id == cell.id })
+                            .map({ $0 + 1 }),
+                          let entry = WorkbookResultCache.snapshot(for: cell, ordinal: ordinal)
+                    else { continue }
+                    let cacheError = await Task.detached {
+                        do {
+                            try WorkbookResultCache.store(entry, workbook: sourceURL)
+                            return nil as String?
+                        } catch {
+                            return error.localizedDescription
+                        }
+                    }.value
+                    cell.query.setCacheError(cacheError)
                 } catch {
                     guard !Task.isCancelled else { return }
                     cell.query.setState(.failed(error.localizedDescription))

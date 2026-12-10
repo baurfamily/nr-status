@@ -60,6 +60,9 @@ import CryptoKit
     
     // when the current result arrived; cells reading this one compare against it
     private(set) var loadedAt: Date?
+    private(set) var resultIsCached = false
+    private(set) var resultCacheIsStale = false
+    private(set) var cacheError: String?
 
     private(set) var loadedConnection: NrqlConnection.Snapshot?
     private(set) var loadedDocumentConfig: NrqlConnection?
@@ -403,6 +406,9 @@ import CryptoKit
         executionID = UUID()
         setState(.idle)
         loadedAt = nil
+        resultIsCached = false
+        resultCacheIsStale = false
+        cacheError = nil
         loadedConnection = nil
         loadedDocumentConfig = nil
         loadedBindings = nil
@@ -413,20 +419,32 @@ import CryptoKit
     @MainActor func setState(
         _ newState: State, connection: NrqlConnection.Snapshot? = nil, documentConfig: NrqlConnection? = nil,
         bindings: [LuaRuntime.PriorResult]? = nil, bindingResults: [BindingResult] = [], response: JSONValue? = nil,
-        printedOutput: [String]? = nil
+        printedOutput: [String]? = nil, cachedAt: Date? = nil, cacheIsStale: Bool = false
     ) {
         self.bindingResults = bindingResults
         failedBindingResponse = response
         self.printedOutput = printedOutput
         switch newState {
         case .loaded, .sqlLoaded, .jsonLoaded, .consoleLoaded:
-            loadedAt = Date()
+            loadedAt = cachedAt ?? Date()
+            resultIsCached = cachedAt != nil
+            resultCacheIsStale = cacheIsStale
             loadedConnection = connection
             loadedDocumentConfig = documentConfig
             loadedBindings = bindings
-        default: loadedBindings = nil
+        default:
+            loadedBindings = nil
+            if case .running = newState {
+                resultIsCached = false
+                resultCacheIsStale = false
+                cacheError = nil
+            }
         }
         state = newState
+    }
+
+    @MainActor func setCacheError(_ message: String?) {
+        cacheError = message
     }
     
     @MainActor private func setExecuted(_ nrql: String?, variables: String? = nil) {

@@ -111,6 +111,18 @@ struct TableChart : View {
 
     }
 
+    private var columns: [Column] {
+        resultContainer.fieldNames.flatMap { field in
+            if resultContainer.isComparable {
+                return [
+                    Column(field: field, comparison: .current),
+                    Column(field: field, comparison: .previous)
+                ]
+            }
+            return [Column(field: field, comparison: nil)]
+        }
+    }
+
     private struct RowComparator: SortComparator, Sendable {
         let field: String
         let previous: Bool
@@ -118,9 +130,9 @@ struct TableChart : View {
         var order: SortOrder = .forward
 
         func compare(_ lhs: Row, _ rhs: Row) -> ComparisonResult {
+            let result: ComparisonResult
             let left = previous ? lhs.previous : lhs.current
             let right = previous ? rhs.previous : rhs.current
-            let result: ComparisonResult
             if timestamp {
                 let leftDate = left.flatMap { $0.timestamp ?? $0.beginTime }
                 let rightDate = right.flatMap { $0.timestamp ?? $0.beginTime }
@@ -128,13 +140,14 @@ struct TableChart : View {
                     : (leftDate ?? .distantPast) < (rightDate ?? .distantPast)
                         ? .orderedAscending : .orderedDescending
             } else if let leftNumber = left?.numberFields[field],
-               let rightNumber = right?.numberFields[field] {
+                      let rightNumber = right?.numberFields[field] {
                 result = leftNumber == rightNumber ? .orderedSame
                     : leftNumber < rightNumber ? .orderedAscending : .orderedDescending
             } else {
-                result = display(field, in: left).localizedCaseInsensitiveCompare(
-                    display(field, in: right)
-                )
+                result = (left.map { display(field, in: $0) } ?? "")
+                    .localizedCaseInsensitiveCompare(
+                        right.map { display(field, in: $0) } ?? ""
+                    )
             }
             guard order == .reverse else { return result }
             switch result {
@@ -152,19 +165,6 @@ struct TableChart : View {
             return datum.stringFields[field] ?? ""
         }
     }
-
-    private var columns: [Column] {
-        resultContainer.fieldNames.flatMap { field in
-            if resultContainer.isComparable {
-                return [
-                    Column(field: field, comparison: .current),
-                    Column(field: field, comparison: .previous)
-                ]
-            }
-            return [Column(field: field, comparison: nil)]
-        }
-    }
-    
     var body: some View {
         if isWidget {
             widgetTable
@@ -285,6 +285,15 @@ struct TableChart : View {
         .id(resultContainer.isComparable)
         .id(resultContainer.isTimeseries || resultContainer.isEvents)
         .id(resultContainer.isFaceted || resultContainer.isMultiFaceted)
+        .onChange(of: sortOrder) { oldValue, newValue in
+            guard let old = oldValue.first, let new = newValue.first,
+                  old.field == new.field,
+                  old.previous == new.previous,
+                  old.timestamp == new.timestamp,
+                  old.order == .reverse, new.order == .forward
+            else { return }
+            sortOrder = []
+        }
     }
 
     private func copy(rows ids: Set<Int>, csv: Bool = false) {

@@ -11,7 +11,7 @@ struct SQLTableView: View {
     }
 
     private struct ColumnComparator: SortComparator, Hashable, @unchecked Sendable {
-        let id = UUID()
+        let id: Int
         let values: [JSONValue?]
         var order: SortOrder = .forward
 
@@ -25,15 +25,16 @@ struct SQLTableView: View {
         }
 
         func compare(_ lhs: Row, _ rhs: Row) -> ComparisonResult {
-            let comparison: ComparisonResult
+            let result: ComparisonResult
             switch (values[lhs.id], values[rhs.id]) {
             case (.number(let left), .number(let right)):
-                comparison = left == right ? .orderedSame : left < right ? .orderedAscending : .orderedDescending
+                result = left == right ? .orderedSame
+                    : left < right ? .orderedAscending : .orderedDescending
             default:
-                comparison = display(values[lhs.id]).localizedCaseInsensitiveCompare(display(values[rhs.id]))
+                result = display(values[lhs.id]).localizedCaseInsensitiveCompare(display(values[rhs.id]))
             }
-            guard order == .reverse else { return comparison }
-            switch comparison {
+            guard order == .reverse else { return result }
+            switch result {
             case .orderedAscending: return .orderedDescending
             case .orderedDescending: return .orderedAscending
             case .orderedSame: return .orderedSame
@@ -42,11 +43,13 @@ struct SQLTableView: View {
 
         private func display(_ value: JSONValue?) -> String {
             switch value {
-            case .string(let value): value
-            case .number(let value): TableValueFormatter.numberDisplay(NSDecimalNumber(decimal: value).doubleValue)
-            case .bool(let value): value ? "true" : "false"
-            case .null, nil: ""
-            default: String(describing: value)
+            case .string(let value): return value
+            case .number(let value): return TableValueFormatter.numberDisplay(
+                NSDecimalNumber(decimal: value).doubleValue
+            )
+            case .bool(let value): return value ? "true" : "false"
+            case .null, nil: return ""
+            default: return String(describing: value)
             }
         }
     }
@@ -55,7 +58,7 @@ struct SQLTableView: View {
         Table(selection: $selection, sortOrder: $sortOrder) {
             TableColumnForEach(Array(result.columnNames.enumerated()), id: \.offset) { item in
                 TableColumn(item.element, sortUsing: ColumnComparator(
-                    values: result.columns[item.offset]
+                    id: item.offset, values: result.columns[item.offset]
                 )) { (row: Row) in
                     Text(result.display(row: row.id, column: item.offset))
                         .textSelection(.enabled)
@@ -82,6 +85,12 @@ struct SQLTableView: View {
             guard press.modifiers.contains(.command), !selection.isEmpty else { return .ignored }
             copy(rows: selection)
             return .handled
+        }
+        .onChange(of: sortOrder) { oldValue, newValue in
+            guard let old = oldValue.first, let new = newValue.first,
+                  old.id == new.id, old.order == .reverse, new.order == .forward
+            else { return }
+            sortOrder = []
         }
     }
 

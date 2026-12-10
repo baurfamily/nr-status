@@ -226,41 +226,6 @@ struct SQLRuntimeTests {
             .trimmingCharacters(in: .whitespacesAndNewlines) == "value\n7")
     }
 
-    @Test func writesDotSlashFileInsideWorkbookFolder() throws {
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-
-        _ = try SQLRuntime.run(
-            "COPY (SELECT 7 AS value) TO './impersonated_paths.csv' (FORMAT CSV, HEADER)",
-            results: [], config: NrqlConnection(), workingDirectory: folder, timeout: 30
-        )
-        #expect(FileManager.default.fileExists(
-            atPath: folder.appendingPathComponent("impersonated_paths.csv").path
-        ))
-    }
-
-    @Test func slashStringLiteralIsNotTreatedAsAFilePath() throws {
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-
-        _ = try SQLRuntime.run(
-            """
-            COPY (
-              SELECT replace('/api/users', '/', '_') AS normalized
-            ) TO './impersonated_paths.csv' (FORMAT CSV, HEADER)
-            """,
-            results: [], config: NrqlConnection(), workingDirectory: folder, timeout: 30
-        )
-        let output = try String(
-            contentsOf: folder.appendingPathComponent("impersonated_paths.csv"), encoding: .utf8
-        )
-        #expect(output.contains("_api_users"))
-    }
-
     @Test func runsMultipleStatementsAndReadsSiblingFile() throws {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

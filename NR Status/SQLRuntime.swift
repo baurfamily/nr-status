@@ -505,12 +505,8 @@ enum SQLRuntime {
             pattern: #"\b(?:COPY|EXPORT)\b.*?\bTO\s*'((?:''|[^'])*)'"#,
             options: [.caseInsensitive, .dotMatchesLineSeparators]
         )
-        let tablePattern = try! NSRegularExpression(
-            pattern: #"\b(?:FROM|JOIN)\s*'((?:''|[^'])*)'"#,
-            options: .caseInsensitive
-        )
         var secured = sql
-        for (pattern, capture) in [(copyPattern, 1), (functionPattern, 2), (tablePattern, 1)] {
+        for (pattern, capture) in [(copyPattern, 1), (functionPattern, 2)] {
             let matches = pattern.matches(in: secured, range: NSRange(location: 0, length: (secured as NSString).length))
             for match in matches.reversed() {
                 let pathRange = match.range(at: capture)
@@ -520,6 +516,22 @@ enum SQLRuntime {
                     in: pathRange, with: absolute.path.replacingOccurrences(of: "'", with: "''")
                 )
             }
+        }
+        let literalPattern = try! NSRegularExpression(pattern: #"'((?:''|[^'])*)'"#)
+        for match in literalPattern.matches(
+            in: secured, range: NSRange(location: 0, length: (secured as NSString).length)
+        ).reversed() {
+            let pathRange = match.range(at: 1)
+            let path = (secured as NSString).substring(with: pathRange).replacingOccurrences(of: "''", with: "'")
+            guard path.contains("/") || path.contains("\\") || path.contains("*") || path.contains("?")
+                || path.range(
+                    of: #"\.(csv|tsv|jsonl?|ndjson|parquet|db|sqlite|txt|gz|zst|avro|orc)$"#,
+                    options: [.regularExpression, .caseInsensitive]
+                ) != nil else { continue }
+            let absolute = try confinedURL(path, directory: directory)
+            secured = (secured as NSString).replacingCharacters(
+                in: pathRange, with: absolute.path.replacingOccurrences(of: "'", with: "''")
+            )
         }
         return secured
     }

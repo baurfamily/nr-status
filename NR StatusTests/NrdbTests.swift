@@ -253,6 +253,19 @@ struct NrdbTests {
         #expect(TableValueFormatter.csv([["a,b", "say \"yes\""]]) == "\"a,b\",\"say \"\"yes\"\"\"")
     }
 
+    @Test @MainActor func queryExposesRunStageAndStartTime() async throws {
+        let query = NrqlQuery(
+            from: "```sql\nSELECT count(*) FROM range(10000000)\n```",
+            kind: .sql
+        )
+        query.run()
+        await Task.yield()
+        #expect(query.isRunning)
+        #expect(query.runStartedAt != nil)
+        #expect(!query.runStage.isEmpty)
+        query.clearResults()
+    }
+
     @Test func decodedResultKeepsFirstSeenFieldOrder() throws {
         let json = """
         {"nrql":"SELECT zeta, alpha, count, average FROM Transaction",

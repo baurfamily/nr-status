@@ -38,6 +38,10 @@ enum SQLRuntime {
         let sql: String
         let values: [JSONValue]
     }
+    private struct QueryRows {
+        var values: [JSONValue]
+        var columns: [String]
+    }
 
     struct Mapping {
         let x: String?
@@ -122,7 +126,7 @@ enum SQLRuntime {
             try registerTable(name, value: value, connection: connection)
         }
 
-        var lastRows: [JSONValue]?
+        var lastRows: QueryRows?
         for item in try statements(in: sql, values: parameterized.values) {
             try Task.checkCancellation()
             do {
@@ -142,7 +146,7 @@ enum SQLRuntime {
             }
 
         }
-        return lastRows.map { normalizedResult($0, mapping: mapping) } ??
+        return lastRows.map { normalizedResult($0.values, columns: $0.columns, mapping: mapping) } ??
             .object(["rows": .array([.object(["statement": .string("completed")])])])
     }
 
@@ -194,7 +198,7 @@ enum SQLRuntime {
         return NrdbResultContainer(sqlRows: rows, facets: facets)
     }
 
-    private static func queryRows(_ item: Parameterized, connection: Connection) throws -> [JSONValue] {
+    private static func queryRows(_ item: Parameterized, connection: Connection) throws -> QueryRows {
         let statement = try PreparedStatement(connection: connection, query: trimmedStatement(item.sql))
         for (index, value) in item.values.enumerated() {
             try bind(value, at: index + 1, to: statement)
@@ -208,7 +212,10 @@ enum SQLRuntime {
                 rows[row][column.name] = value
             }
         }
-        return rows.map(JSONValue.object)
+        return QueryRows(
+            values: rows.map(JSONValue.object),
+            columns: result.map(\.name)
+        )
     }
 
     private static func jsonValues(_ column: Column<Void>) throws -> [JSONValue] {
@@ -548,14 +555,20 @@ enum SQLRuntime {
         }
     }
 
-    private static func normalizedResult(_ rows: [JSONValue], mapping: Mapping) -> JSONValue {
+    private static func normalizedResult(
+        _ rows: [JSONValue], columns: [String], mapping: Mapping
+    ) -> JSONValue {
         if mapping.x == nil, mapping.facet == nil, case .object(let first) = rows.first {
             let hasNumericValue = first.values.contains {
                 if case .number = $0 { return true }
                 return false
             }
             if first.count > 8 || !hasNumericValue {
-                return .object(["rows": .array(rows), "facets": .array([])])
+                return .object([
+                    "rows": .array(rows),
+                    "facets": .array([]),
+                    "columns": .array(columns.map(JSONValue.string)),
+                ])
             }
         }
         let objects = rows.compactMap { row -> [String: JSONValue]? in
@@ -570,12 +583,16 @@ enum SQLRuntime {
                 return false
             }) { columns.insert(key) }
         }.sorted()
-        let temporalColumn = mapping.x ?? stringColumns.first { column in
-            objects.prefix(20).compactMap { value -> String? in
-                guard case .string(let string) = value[column] else { return nil }
-                return string
-            }.compactMap(dateValue).count > 0
-        }
+        let temporalColumn = mapping.x
+            ?? stringColumns.first { column in
+                ["timestamp", "date", "begintime", "begintimeseconds"].contains(column.lowercased())
+            }
+            ?? stringColumns.first { column in
+                objects.prefix(20).compactMap { value -> String? in
+                    guard case .string(let string) = value[column] else { return nil }
+                    return string
+                }.compactMap(dateValue).count > 0
+            }
         let facetColumns = mapping.facet.map { [$0] }
             ?? (stringColumns.count <= 4
                 ? stringColumns.filter { $0 != temporalColumn && $0 != "facet" }
@@ -604,29 +621,12 @@ enum SQLRuntime {
         return .object([
             "rows": .array(normalized),
             "facets": .array(facetColumns.map(JSONValue.string)),
+            "columns": .array(columns.map(JSONValue.string)),
         ])
     }
 
     private static func dateValue(_ string: String) -> Foundation.Date? {
-        let timestamp = ISO8601DateFormatter()
-        timestamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let value = timestamp.date(from: string) { return value }
-        timestamp.formatOptions = [.withInternetDateTime]
-        if let value = timestamp.date(from: string) { return value }
-        let day = DateFormatter()
-        day.locale = Locale(identifier: "en_US_POSIX")
-        day.timeZone = TimeZone(secondsFromGMT: 0)
-        for format in [
-            "yyyy-MM-dd HH:mm:ss.SSSSSS",
-            "yyyy-MM-dd HH:mm:ss.SSS",
-            "yyyy-MM-dd HH:mm:ss",
-            "MMMM dd, yyyy H:mm:ss",
-        ] {
-            day.dateFormat = format
-            if let value = day.date(from: string) { return value }
-        }
-        day.dateFormat = "yyyy-MM-dd"
-        return day.date(from: string)
+        TableValueFormatter.parseDate(string)
     }
 
     private static func isRowReturning(_ sql: String) -> Bool {

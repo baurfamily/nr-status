@@ -1,4 +1,4 @@
-# Results table improvements — Spec (DRAFT, awaiting review)
+# Results table improvements — Spec (approved)
 
 Implements #28.
 

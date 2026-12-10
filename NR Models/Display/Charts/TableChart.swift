@@ -6,10 +6,13 @@
 //
 
 import SwiftUI
+import AppKit
 
 struct TableChart : View {
     var config: ChartConfiguration
     var isWidget = false
+    @State private var selection = Set<Int>()
+    @State private var sortOrder: [RowComparator] = []
     
     var resultContainer: NrdbResultContainer {
         config.resultContainer
@@ -20,7 +23,7 @@ struct TableChart : View {
         var result: String
         
         if datum.numberFields.keys.contains(field) {
-            result = String(datum.numberFields[field] ?? 0)
+            result = datum.numberFields[field].map(TableValueFormatter.numberDisplay) ?? ""
         } else {
             result = String(datum.stringFields[field] ?? "")
         }
@@ -54,6 +57,7 @@ struct TableChart : View {
             return resultContainer.data.enumerated().map {
                 Row(id: $0.offset, current: $0.element, previous: nil)
             }
+
         }
 
         var keys: [ComparisonKey] = []
@@ -92,6 +96,10 @@ struct TableChart : View {
         return rows
     }
 
+    private var sortedRows: [Row] {
+        rows.sorted(using: sortOrder)
+    }
+
     private struct Column: Hashable {
         let field: String
         let comparison: NrdbResults.Datum.Comparison?
@@ -99,6 +107,49 @@ struct TableChart : View {
         var title: String {
             guard let comparison else { return field }
             return "\(field) (\(comparison == .current ? "Current" : "Previous"))"
+        }
+
+    }
+
+    private struct RowComparator: SortComparator, Sendable {
+        let field: String
+        let previous: Bool
+        let timestamp: Bool
+        var order: SortOrder = .forward
+
+        func compare(_ lhs: Row, _ rhs: Row) -> ComparisonResult {
+            let left = previous ? lhs.previous : lhs.current
+            let right = previous ? rhs.previous : rhs.current
+            let result: ComparisonResult
+            if timestamp {
+                let leftDate = left.flatMap { $0.timestamp ?? $0.beginTime }
+                let rightDate = right.flatMap { $0.timestamp ?? $0.beginTime }
+                result = leftDate == rightDate ? .orderedSame
+                    : (leftDate ?? .distantPast) < (rightDate ?? .distantPast)
+                        ? .orderedAscending : .orderedDescending
+            } else if let leftNumber = left?.numberFields[field],
+               let rightNumber = right?.numberFields[field] {
+                result = leftNumber == rightNumber ? .orderedSame
+                    : leftNumber < rightNumber ? .orderedAscending : .orderedDescending
+            } else {
+                result = display(field, in: left).localizedCaseInsensitiveCompare(
+                    display(field, in: right)
+                )
+            }
+            guard order == .reverse else { return result }
+            switch result {
+            case .orderedAscending: return .orderedDescending
+            case .orderedDescending: return .orderedAscending
+            case .orderedSame: return .orderedSame
+            }
+        }
+
+        private func display(_ field: String, in datum: NrdbResults.Datum?) -> String {
+            guard let datum else { return "" }
+            if let number = datum.numberFields[field] {
+                return TableValueFormatter.numberDisplay(number)
+            }
+            return datum.stringFields[field] ?? ""
         }
     }
 
@@ -131,7 +182,8 @@ struct TableChart : View {
     private func widgetValues(for row: Row) -> [String] {
         var values: [String] = []
         if resultContainer.isTimeseries || resultContainer.isEvents {
-            values.append(resultContainer.comparisonDate(for: row.datum)?.formatted(date: .omitted, time: .shortened) ?? "")
+            values.append(resultContainer.comparisonDate(for: row.datum)
+                .map(TableValueFormatter.dateDisplay) ?? "")
         }
         if resultContainer.isFaceted || resultContainer.isMultiFaceted {
             values.append(row.datum.facet ?? row.datum.facets?.joined(separator: ", ") ?? "")
@@ -184,11 +236,14 @@ struct TableChart : View {
 
     private var nativeTable: some View {
         // the column set varies with the query; rebuild the table when it changes
-        Table(rows) {
+        Table(selection: $selection, sortOrder: $sortOrder) {
             if resultContainer.isTimeseries || resultContainer.isEvents {
-                TableColumn("Timestamp") { (row: Row) in
+                TableColumn("Timestamp", sortUsing: RowComparator(
+                    field: "timestamp", previous: false, timestamp: true
+                )) { (row: Row) in
                     if let date = resultContainer.comparisonDate(for: row.datum) {
-                        Text(date, style: .relative)
+                        Text(TableValueFormatter.dateDisplay(date))
+                            .help(TableValueFormatter.dateCopy(date))
                     }
                 }
             }
@@ -198,17 +253,92 @@ struct TableChart : View {
                 }
             }
             TableColumnForEach(columns, id: \.self) { column in
-                TableColumn(column.title) { (row: Row) in
+                TableColumn(column.title, sortUsing: RowComparator(
+                    field: column.field, previous: column.comparison == .previous, timestamp: false
+                )) { (row: Row) in
                     let datum = column.comparison == .previous ? row.previous : row.current
                     Text(value(for: column.field, in: datum))
                         .help(datum?.date?.formatted() ?? "")
+                        .contextMenu {
+                            Button("Copy Cell") { copy(text: value(for: column.field, in: datum)) }
+                            Button("Copy Row as TSV") { copy(rows: [row.id]) }
+                            Button("Copy Column as TSV") { copyColumn(column) }
+                        }
                 }
+                .width(min: 70, ideal: idealWidth(for: column), max: 360)
+
             }
+        } rows: {
+            ForEach(sortedRows)
+        }
+        .contextMenu(forSelectionType: Int.self) { ids in
+            Button("Copy Selected Rows as TSV") { copy(rows: ids) }
+            Button("Copy Selected Rows as CSV") { copy(rows: ids, csv: true) }
+            if !sortOrder.isEmpty { Button("Restore Source Order") { sortOrder = [] } }
+        }
+        .onKeyPress("c", phases: .down) { press in
+            guard press.modifiers.contains(.command), !selection.isEmpty else { return .ignored }
+            copy(rows: selection)
+            return .handled
         }
         .id(resultContainer.fieldNames)
         .id(resultContainer.isComparable)
         .id(resultContainer.isTimeseries || resultContainer.isEvents)
         .id(resultContainer.isFaceted || resultContainer.isMultiFaceted)
+    }
+
+    private func copy(rows ids: Set<Int>, csv: Bool = false) {
+        let chosen = sortedRows.filter { ids.contains($0.id) }
+        guard !chosen.isEmpty else { return }
+        let hasTimestamp = resultContainer.isTimeseries || resultContainer.isEvents
+        let hasFacet = resultContainer.isComparable
+            && (resultContainer.isFaceted || resultContainer.isMultiFaceted)
+        let header = (hasTimestamp ? ["Timestamp"] : [])
+            + (hasFacet ? ["Facet"] : [])
+            + columns.map(\.title)
+        let data = [header] + chosen.map(rowValues)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(
+            csv ? TableValueFormatter.csv(data) : TableValueFormatter.tsv(data),
+            forType: .string
+        )
+    }
+
+    private func rowValues(_ row: Row) -> [String] {
+        var prefix: [String]
+        if resultContainer.isTimeseries || resultContainer.isEvents {
+            prefix = [resultContainer.comparisonDate(for: row.datum)
+                .map(TableValueFormatter.dateCopy) ?? ""]
+        } else {
+            prefix = []
+        }
+        if resultContainer.isComparable
+            && (resultContainer.isFaceted || resultContainer.isMultiFaceted) {
+            prefix.append(row.datum.facet ?? row.datum.facets?.joined(separator: ", ") ?? "")
+        }
+        return prefix + columns.map {
+            value(for: $0.field, in: $0.comparison == .previous ? row.previous : row.current)
+        }
+    }
+
+    private func copyColumn(_ column: Column) {
+        let values = [[column.title]] + sortedRows.map { row in
+            [value(for: column.field, in: column.comparison == .previous ? row.previous : row.current)]
+        }
+        copy(text: TableValueFormatter.tsv(values))
+    }
+
+    private func copy(text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private func idealWidth(for column: Column) -> CGFloat {
+        let titleLength = column.title.count
+        let sampled = resultContainer.data.prefix(100).map {
+            value(for: column.field, in: column.comparison == .previous ? nil : $0).count
+        }.max() ?? 0
+        return min(320, max(80, CGFloat(max(titleLength, sampled)) * 7 + 20))
     }
 }
 

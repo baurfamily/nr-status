@@ -13,6 +13,7 @@
 - [File format basics](FileFormat.md): fences, document defaults, and a complete small workbook.
 - [Variables and bindings](VariablesAndBindings.md): document variables, result bindings, and NRQL/GraphQL interpolation.
 - [Chart configuration](ChartConfiguration.md): display modes, chart attributes, and sizing.
+- [Results tables](ResultsTables.md): sorting, selection, copy formats, ordering, and value formatting.
 - [Lua scripting](LuaScripting.md): reading results and returning or emitting derived data.
 
 ### Cell reference

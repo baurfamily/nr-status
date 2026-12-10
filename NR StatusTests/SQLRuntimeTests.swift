@@ -334,7 +334,9 @@ struct SQLRuntimeTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         try (
             ["Timestamp,Duration"] +
-            (0..<100).map { index in "\"December 09, 2026 0:\\(index % 60):00\",0.1" }
+            (0..<100).map { index in
+                String(format: "2026-12-09T00:%02d:00Z,0.1", index % 60)
+            }
         ).joined(separator: "\n").write(
             to: folder.appendingPathComponent("table.csv"), atomically: true, encoding: .utf8
         )
@@ -343,6 +345,11 @@ struct SQLRuntimeTests {
             results: [], config: NrqlConnection(), workingDirectory: folder, timeout: 30
         )
         let native = SQLResult(value: result)
+        let rawTimestamp = native.value(row: 0, column: native.columnNames.firstIndex(of: "Timestamp")!)
+        #expect(rawTimestamp != nil, "Raw timestamp: \(String(describing: rawTimestamp))")
+        if case .string(let text) = rawTimestamp {
+            #expect(TableValueFormatter.parseDate(text) != nil, "Unparsed timestamp: \(text)")
+        }
         #expect(native.hasTimeColumn)
         #expect(native.numericColumnNames.contains("Duration"))
         #expect(ChartType.cases(for: native.chartShape).contains(.line))
@@ -361,7 +368,22 @@ struct SQLRuntimeTests {
                 cell.query.format?.type ?? .table
             )
         )
-        #expect(cell.query.resultContainer.map { ChartType.cases(for: $0).contains(.line) } == true)
+        let converted = try #require(cell.query.resultContainer)
+        #expect(converted.isSQL)
+        #expect(converted.isEvents)
+        #expect(converted.numberFieldNames.contains("Duration"))
+        #expect(converted.chartShape.rowCount == 100)
+        #expect(converted.chartShape.fieldCount <= 8)
+        #expect(converted.chartShape.isSQL)
+        #expect(converted.chartShape.isEvents)
+        #expect(converted.chartShape.numberFieldCount == 1)
+        #expect(ChartType.cases(for: converted.chartShape).contains(.line))
+    }
+
+    @Test func parsesNewRelicCSVDateFormat() throws {
+        let date = TableValueFormatter.parseDate("December 09, 2026 0:13:26")
+        #expect(date != nil)
+        #expect(TableValueFormatter.dateCopy(try #require(date)).hasPrefix("2026-12-09T00:13:26"))
     }
 
     @Test func SQLCellKeepsNativeTableResultUntilChartIsRequested() async throws {
@@ -373,6 +395,15 @@ struct SQLRuntimeTests {
         } else {
             Issue.record("SQL query did not preserve its native table result")
         }
+
+    }
+
+    @Test func sqlResultKeepsProjectionOrder() async throws {
+        let result = try await SQLRuntime.runAsync(
+            "SELECT 3 AS zeta, 'a' AS alpha, 1 AS count",
+            results: [], config: NrqlConnection(), workingDirectory: nil, timeout: 30
+        )
+        #expect(SQLResult(value: result).columnNames == ["zeta", "alpha", "count"])
     }
 
     @Test func rejectsFilesOutsideWorkbookFolder() throws {

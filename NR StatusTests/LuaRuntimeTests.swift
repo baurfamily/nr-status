@@ -285,6 +285,21 @@ struct LuaRuntimeTests {
         #expect(result.numberFieldNames.contains("total"))
     }
 
+    @Test func luaFieldsGroupTextBeforeNumeric() throws {
+        let value = LuaValue.table([
+            "rows": .array([
+                .table([
+                    "zCount": .number(2),
+                    "alpha": .string("a"),
+                    "aCount": .number(1),
+                    "zeta": .string("z"),
+                ]),
+            ]),
+        ])
+        let result = try LuaResultBridge.container(from: value)
+        #expect(result.fieldNames == ["alpha", "zeta", "aCount", "zCount"])
+    }
+
     @Test func acceptsBareRowListsAndEmptyResults() throws {
         let bare = try LuaRuntime.run("emit({ { count = 1 }, { count = 2 } })")
         #expect(try LuaResultBridge.container(from: bare.value).data.count == 2)

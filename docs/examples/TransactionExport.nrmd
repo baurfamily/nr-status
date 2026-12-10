@@ -1,0 +1,40 @@
+---
+description: Query Transaction events and export them to a sibling text file with DuckDB.
+---
+
+# Export New Relic transactions
+
+Save this workbook, configure a New Relic API key in Settings, and choose
+**Run All**. The first cell binds its NRQL rows as `transactions`. The SQL cell
+reads that table and writes `transactions.txt` beside this workbook.
+
+```cell_config
+title: Recent transactions
+var: transactions
+chart: table
+```
+```nrql
+FROM Transaction
+SELECT timestamp, name, duration
+SINCE 1 hour ago
+LIMIT 100
+```
+
+```cell_config
+title: Write transaction export
+chart: none
+```
+```sql
+COPY (
+  SELECT
+    timestamp,
+    name,
+    duration
+  FROM transactions
+  ORDER BY timestamp DESC
+) TO './transactions.txt' (FORMAT CSV, HEADER, DELIMITER '|');
+```
+
+The output is pipe-delimited text. Change `LIMIT`, selected columns, sort order,
+delimiter, or output filename as needed. The SQL writer is restricted to the
+saved workbook's directory.

@@ -1,0 +1,9 @@
+# Per-workbook result caches
+.*.cache/
+
+# User-local Xcode state
+xcuserdata/
+*.xcuserstate
+
+# macOS metadata
+.DS_Store

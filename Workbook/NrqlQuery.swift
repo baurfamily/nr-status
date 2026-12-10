@@ -267,7 +267,13 @@ import CryptoKit
                     nrql, results: results, config: defaults,
                     mapping: .init(configuration: source.configuration ?? ""),
                     workingDirectory: workingDirectory,
-                    timeout: timeout
+                    timeout: timeout,
+                    onPhase: { [weak self] phase in
+                        Task { @MainActor in
+                            guard let self, self.executionID == id else { return }
+                            self.setRunStage(phase.label)
+                        }
+                    }
                 )
                 guard !Task.isCancelled, executionID == id else { return }
                 setRunStage("Preparing SQL results")

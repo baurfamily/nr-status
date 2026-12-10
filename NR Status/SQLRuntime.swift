@@ -54,13 +54,30 @@ enum SQLRuntime {
         }
     }
 
+    enum Phase: Sendable {
+        case preparing
+        case executing
+        case materializing
+        case normalizing
+
+        var label: String {
+            switch self {
+            case .preparing: "Preparing DuckDB"
+            case .executing: "Executing DuckDB SQL"
+            case .materializing: "Reading DuckDB results"
+            case .normalizing: "Preparing SQL result table"
+            }
+        }
+    }
+
     static func runAsync(
         _ source: String,
         results: [LuaRuntime.PriorResult],
         config: NrqlConnection,
         mapping: Mapping = .init(configuration: ""),
         workingDirectory: URL?,
-        timeout: Int
+        timeout: Int,
+        onPhase: (@Sendable (Phase) -> Void)? = nil
     ) async throws -> JSONValue {
         final class Completion: @unchecked Sendable {
             private let lock = NSLock()
@@ -77,7 +94,7 @@ enum SQLRuntime {
         let operation = Task.detached {
             try run(
                 source, results: results, config: config, mapping: mapping,
-                workingDirectory: workingDirectory, timeout: timeout
+                workingDirectory: workingDirectory, timeout: timeout, onPhase: onPhase
             )
         }
         return try await withCheckedThrowingContinuation { continuation in
@@ -105,8 +122,10 @@ enum SQLRuntime {
         config: NrqlConnection,
         mapping: Mapping = .init(configuration: ""),
         workingDirectory: URL?,
-        timeout: Int
+        timeout: Int,
+        onPhase: (@Sendable (Phase) -> Void)? = nil
     ) throws -> JSONValue {
+        onPhase?(.preparing)
         try Task.checkCancellation()
         let configuration = Database.Configuration()
         try configuration.setValue("false", forKey: "autoinstall_known_extensions")
@@ -131,10 +150,13 @@ enum SQLRuntime {
             try Task.checkCancellation()
             do {
                 if isRowReturning(item.sql) {
-                    lastRows = try queryRows(item, connection: connection)
+                    onPhase?(.executing)
+                    lastRows = try queryRows(item, connection: connection, onPhase: onPhase)
                 } else if item.values.isEmpty {
+                    onPhase?(.executing)
                     _ = try connection.query(item.sql)
                 } else {
+                    onPhase?(.executing)
                     let statement = try PreparedStatement(connection: connection, query: item.sql)
                     for (index, value) in item.values.enumerated() {
                         try bind(value, at: index + 1, to: statement)
@@ -146,6 +168,7 @@ enum SQLRuntime {
             }
 
         }
+        onPhase?(.normalizing)
         return lastRows.map { normalizedResult($0.values, columns: $0.columns, mapping: mapping) } ??
             .object(["rows": .array([.object(["statement": .string("completed")])])])
     }
@@ -198,12 +221,16 @@ enum SQLRuntime {
         return NrdbResultContainer(sqlRows: rows, facets: facets)
     }
 
-    private static func queryRows(_ item: Parameterized, connection: Connection) throws -> QueryRows {
+    private static func queryRows(
+        _ item: Parameterized, connection: Connection,
+        onPhase: (@Sendable (Phase) -> Void)? = nil
+    ) throws -> QueryRows {
         let statement = try PreparedStatement(connection: connection, query: trimmedStatement(item.sql))
         for (index, value) in item.values.enumerated() {
             try bind(value, at: index + 1, to: statement)
         }
         let result = try statement.execute()
+        onPhase?(.materializing)
         var rows = Array(repeating: [String: JSONValue](), count: Int(result.rowCount))
         for columnIndex in result.indices {
             let column = result[columnIndex]

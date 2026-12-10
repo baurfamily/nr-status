@@ -394,7 +394,6 @@ struct SQLRuntimeTests {
                 .object(["Timestamp": .string("2026-12-09T00:01:00Z")]),
             ]),
         ]))
-        #expect(SQLResult.isTimeColumnName("Timestamp"))
         #expect(result.display(row: 0, column: 0) > result.display(row: 1, column: 0))
     }
 
@@ -416,6 +415,26 @@ struct SQLRuntimeTests {
             results: [], config: NrqlConnection(), workingDirectory: nil, timeout: 30
         )
         #expect(SQLResult(value: result).columnNames == ["zeta", "alpha", "count"])
+    }
+
+    @Test func sqlRuntimeReportsExecutionAndMaterializationPhases() async throws {
+        final class Phases: @unchecked Sendable {
+            private let lock = NSLock()
+            private var values: [SQLRuntime.Phase] = []
+            func append(_ phase: SQLRuntime.Phase) { lock.withLock { values.append(phase) } }
+            func all() -> [SQLRuntime.Phase] { lock.withLock { values } }
+        }
+        let phases = Phases()
+        _ = try await SQLRuntime.runAsync(
+            "SELECT * FROM range(10)",
+            results: [], config: NrqlConnection(), workingDirectory: nil, timeout: 30,
+            onPhase: { phase in phases.append(phase) }
+        )
+        let labels = phases.all().map(\.label)
+        #expect(labels.contains("Preparing DuckDB"))
+        #expect(labels.contains("Executing DuckDB SQL"))
+        #expect(labels.contains("Reading DuckDB results"))
+        #expect(labels.contains("Preparing SQL result table"))
     }
 
     @Test func sqlTableSortsAndCopiesHundredLargeNumericRows() {

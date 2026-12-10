@@ -97,7 +97,13 @@ enum WorkbookResultCache {
     }
 
     static func sourceHash(_ cell: NrqlCell) -> String {
-        digest(cell.text)
+        let source = NrqlCellSource(stored: cell.text)
+        let canonical = [
+            cell.kind.rawValue,
+            (source.configuration ?? "").trimmingCharacters(in: .newlines),
+            cell.kind.unwrap(cell.text).trimmingCharacters(in: .newlines),
+        ].joined(separator: "\n\u{0}\n")
+        return digest(canonical)
     }
 
     static func digest(_ text: String) -> String {

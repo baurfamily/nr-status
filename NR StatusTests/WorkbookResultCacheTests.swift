@@ -17,6 +17,23 @@ struct WorkbookResultCacheTests {
         )
     }
 
+    @Test func sourceHashIsStableAcrossDocumentRoundTrip() throws {
+        let source = """
+        ```cell_config
+        chart: line
+        title: Example
+        ```
+        ```sql
+        SELECT timestamp, duration FROM './table.csv' LIMIT 100
+        ```
+        """
+        let before = NRQL_EditorDocument(text: source)
+        let reopened = NRQL_EditorDocument(text: before.text)
+        let first = try #require(before.cells.first)
+        let second = try #require(reopened.cells.first)
+        #expect(WorkbookResultCache.sourceHash(first) == WorkbookResultCache.sourceHash(second))
+    }
+
     @Test func dedicatedCachePathIsNamespacedByWorkbookPath() throws {
         let old = UserDefaults.standard.object(forKey: dedicatedKey)
         let oldDirectory = UserDefaults.standard.object(forKey: directoryKey)
@@ -98,9 +115,9 @@ struct WorkbookResultCacheTests {
                 try #require(WorkbookResultCache.snapshot(for: cell, ordinal: 1)),
                 workbook: workbook
             )
-            let edited = "```lua\nreturn { rows = { { count = 2 } } }\n```"
+            let edited = NrqlCell(text: "```lua\nreturn { rows = { { count = 2 } } }\n```")
             #expect(WorkbookResultCache.entries(
-                for: [.init(ordinal: 1, sourceHash: WorkbookResultCache.digest(edited))],
+                for: [.init(ordinal: 1, sourceHash: WorkbookResultCache.sourceHash(edited))],
                 workbook: workbook
             ).isEmpty)
         }

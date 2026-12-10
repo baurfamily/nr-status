@@ -57,6 +57,22 @@ struct SQLRuntimeTests {
         let result = SQLResult(value: .object(["rows": .array(rows), "facets": .array([])]))
         #expect(result.shouldDefaultToTable)
         #expect(result.resultContainer().prefersTable)
+        #expect(!ChartType.cases(for: result.resultContainer()).contains(.line))
+    }
+
+    @Test @MainActor func largeSQLTimeSeriesHidesLineButExplainsWhy() throws {
+        let rows = (0..<1_001).map { index in
+            JSONValue.object([
+                "timestamp": .number(Decimal(1_700_000_000 + index)),
+                "duration": .number(0.5),
+            ])
+        }
+        let result = SQLResult(value: .object(["rows": .array(rows), "facets": .array([])]))
+        let query = NrqlQuery(from: "```sql\nSELECT 1\n```", kind: .sql)
+        query.setState(.sqlLoaded(result))
+        let availability = ChartAvailability(result: query, kind: .sql)
+        #expect(!availability.availableTypes.contains(.line))
+        #expect(availability.explanation(for: .line)?.contains("1,000") == true)
     }
 
     @Test @MainActor func quickChartAvailabilityUsesSQLColumnShape() throws {

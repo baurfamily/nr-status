@@ -33,7 +33,9 @@ enum ChartType : String, CaseIterable, AppEnum {
             if shape.fieldCount > 8 { return [.table] }
             var types: [ChartType] = [.table]
             let numbers = shape.numberFieldCount
-            if shape.isTimeseries || shape.isEvents, numbers > 0 {
+            if shape.rowCount <= 1_000,
+               shape.isTimeseries || shape.isEvents,
+               numbers > 0 {
                 types.insert(.line, at: 0)
             }
             if numbers >= 2 { types.insert(.plot, at: min(1, types.count)) }

@@ -115,6 +115,9 @@ private extension ChartType {
         case .line:
             if !hasTimestamp { return "Needs a timestamp or date column." }
             if numericFieldCount == 0 { return "Needs at least 1 numeric series." }
+            if kind == .sql, rowCount > 1_000 {
+                return "Line is limited to 1,000 rows; this result has \(rowCount). Use Plot for dense data or aggregate first."
+            }
         case .plot:
             if numericFieldCount < 2 { return "Needs at least 2 numeric fields; \(numericFieldCount) found." }
         case .bar:

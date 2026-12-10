@@ -54,7 +54,9 @@ struct NrdbResultContainer : Decodable {
     // unique names, in the order they first appear in the results
     var fieldNames: [String] {
         var seen: Set<String> = []
-        return results.data.flatMap(\.fieldNames).filter { seen.insert($0).inserted }
+        let available = results.data.flatMap(\.fieldNames).filter { seen.insert($0).inserted }
+        guard !nrql.isEmpty else { return available }
+        return orderedFields(in: nrql, available: available)
     }
     
     var numberFieldNames: [String] {
@@ -125,6 +127,57 @@ struct NrdbResultContainer : Decodable {
         self.metadata = try container.decode(NrdbMetadata.self, forKey: .metadata)
         
         self.results = NrdbResults(data: try container.decode([NrdbResults.Datum].self, forKey: .results))
+    }
+
+    private func orderedFields(in nrql: String, available: [String]) -> [String] {
+        guard let select = nrql.range(of: #"\bSELECT\b"#, options: [.regularExpression, .caseInsensitive])
+        else { return available }
+        let suffix = String(nrql[select.upperBound...])
+        let end = suffix.range(
+            of: #"\b(?:FROM|SINCE|UNTIL|FACET|TIMESERIES|LIMIT|COMPARE|WITH)\b"#,
+            options: [.regularExpression, .caseInsensitive]
+        )?.lowerBound ?? suffix.endIndex
+        let clause = String(suffix[..<end])
+        var pieces: [String] = []
+        var current = ""
+        var depth = 0
+        for character in clause {
+            if character == "(" { depth += 1 }
+            if character == ")" { depth -= 1 }
+            if character == ",", depth == 0 {
+                pieces.append(current)
+                current = ""
+            } else {
+                current.append(character)
+            }
+        }
+        pieces.append(current)
+
+        var ordered: [String] = []
+        for piece in pieces {
+            let trimmed = piece.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed != "*", !trimmed.isEmpty else { continue }
+            let alias = trimmed.range(of: #"\bAS\s+"#, options: [.regularExpression, .caseInsensitive])
+                .map { String(trimmed[$0.upperBound...]).trimmingCharacters(in: .whitespaces) }
+            let direct = alias ?? trimmed.trimmingCharacters(in: .whitespaces)
+            let functionField: String? = {
+                guard let open = trimmed.firstIndex(of: "("),
+                      let close = trimmed.lastIndex(of: ")")
+                else { return nil }
+                let name = trimmed[..<open].trimmingCharacters(in: .whitespaces)
+                let argument = trimmed[trimmed.index(after: open)..<close]
+                    .trimmingCharacters(in: .whitespaces)
+                return "\(name).\(argument)"
+            }()
+            if let match = available.first(where: {
+                let candidate = $0
+                return candidate.caseInsensitiveCompare(direct) == .orderedSame
+                    || functionField.map { candidate.caseInsensitiveCompare($0) == .orderedSame } == true
+            }), !ordered.contains(match) {
+                ordered.append(match)
+            }
+        }
+        return ordered + available.filter { !ordered.contains($0) }
     }
 }
 
@@ -255,16 +308,16 @@ struct NrdbResults: Decodable {
         init(fields: [String: JSONValue]) {
             for (name, value) in fields {
                 if name == "timestamp", case .number(let number) = value {
-                    timestamp = Foundation.Date(
-                        timeIntervalSince1970: NSDecimalNumber(decimal: number).doubleValue
+                    timestamp = TableValueFormatter.epochDate(
+                        NSDecimalNumber(decimal: number).doubleValue
                     )
                 } else if name == "beginTimeSeconds", case .number(let number) = value {
-                    beginTime = Foundation.Date(
-                        timeIntervalSince1970: NSDecimalNumber(decimal: number).doubleValue
+                    beginTime = TableValueFormatter.epochDate(
+                        NSDecimalNumber(decimal: number).doubleValue
                     )
                 } else if name == "endTimeSeconds", case .number(let number) = value {
-                    endTime = Foundation.Date(
-                        timeIntervalSince1970: NSDecimalNumber(decimal: number).doubleValue
+                    endTime = TableValueFormatter.epochDate(
+                        NSDecimalNumber(decimal: number).doubleValue
                     )
                 } else if name == "comparison", case .string(let text) = value {
                     comparison = Comparison(rawValue: text) ?? .current
@@ -319,13 +372,13 @@ struct NrdbResults: Decodable {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             
             if let timestamp = try container.decodeIfPresent(Double.self, forKey: .timestamp) {
-                self.timestamp = Date(timeIntervalSince1970: timestamp)
+                self.timestamp = TableValueFormatter.epochDate(timestamp)
             }
             if let beginTimeSeconds = try container.decodeIfPresent(Double.self, forKey: .beginTimeSeconds) {
-                self.beginTime = Date(timeIntervalSince1970: beginTimeSeconds)
+                self.beginTime = TableValueFormatter.epochDate(beginTimeSeconds)
             }
             if let endTimeSeconds = try container.decodeIfPresent(Double.self, forKey: .endTimeSeconds) {
-                self.endTime = Date(timeIntervalSince1970: endTimeSeconds)
+                self.endTime = TableValueFormatter.epochDate(endTimeSeconds)
             }
             
             // if the comparison key is not present, we leave the default

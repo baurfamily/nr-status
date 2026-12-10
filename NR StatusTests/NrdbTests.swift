@@ -239,6 +239,43 @@ struct NrdbTests {
         #expect(ChartType.cases(for: strings) == [.table])
     }
 
+    @Test func tableFormatterNormalizesEpochUnitsAndIntegers() throws {
+        let seconds = try #require(TableValueFormatter.epochDate(1_700_000_000))
+        let milliseconds = try #require(TableValueFormatter.epochDate(1_700_000_000_000))
+        #expect(seconds == milliseconds)
+        #expect(TableValueFormatter.epochDate(1_700_000_000_000_000_000_000) == nil)
+        #expect(TableValueFormatter.numberDisplay(481016576) == "481016576")
+        #expect(TableValueFormatter.numberDisplay(1.25) == "1.25")
+    }
+
+    @Test func tableCopyEscapesTSVAndCSV() {
+        #expect(TableValueFormatter.tsv([["a\tb", "line\nbreak"]]) == "a b\tline break")
+        #expect(TableValueFormatter.csv([["a,b", "say \"yes\""]]) == "\"a,b\",\"say \"\"yes\"\"\"")
+    }
+
+    @Test @MainActor func queryExposesRunStageAndStartTime() async throws {
+        let query = NrqlQuery(
+            from: "```sql\nSELECT count(*) FROM range(10000000)\n```",
+            kind: .sql
+        )
+        query.run()
+        await Task.yield()
+        #expect(query.isRunning)
+        #expect(query.runStartedAt != nil)
+        #expect(!query.runStage.isEmpty)
+        query.clearResults()
+    }
+
+    @Test func decodedResultKeepsFirstSeenFieldOrder() throws {
+        let json = """
+        {"nrql":"SELECT zeta, alpha, count, average FROM Transaction",
+         "results":[{"zeta":"z","alpha":"a","count":1,"average":2.5}],
+         "metadata":{"facets":null,"timeWindow":null}}
+        """
+        let container = try JSONDecoder().decode(NrdbResultContainer.self, from: Data(json.utf8))
+        #expect(container.fieldNames == ["zeta", "alpha", "count", "average"])
+    }
+
     @Test func facetedAttributeEchoedAsStringStillCharts() throws {
         let faceted = try container(results: """
         [{"beginTimeSeconds":100,"endTimeSeconds":160,"facet":"a","name":"a","count":1}]

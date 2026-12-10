@@ -100,9 +100,23 @@ enum LuaResultBridge {
         var container = try JSONDecoder().decode(NrdbResultContainer.self, from: data)
         // Lua tables have no field order; use stable columns across refreshes.
         for index in container.results.data.indices {
-            container.results.data[index].fieldNames.sort()
+            let datum = container.results.data[index]
+            let ordered = datum.fieldNames.sorted { lhs, rhs in
+                let left = fieldOrder(lhs, in: datum)
+                let right = fieldOrder(rhs, in: datum)
+                return left == right ? lhs.localizedCaseInsensitiveCompare(rhs) == .orderedAscending
+                    : left < right
+            }
+            container.results.data[index].fieldNames = ordered
         }
         return container
+    }
+
+    private static func fieldOrder(_ field: String, in datum: NrdbResults.Datum) -> Int {
+        if datum.stringFields[field] != nil || datum.stringArrayFields[field] != nil { return 1 }
+        if datum.numberFields[field] != nil || datum.numericArrayFields[field] != nil
+            || datum.numericDictFields[field] != nil { return 2 }
+        return 0
     }
 
     private static func asList(_ value: LuaValue?) -> [LuaValue]? {

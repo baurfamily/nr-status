@@ -334,7 +334,9 @@ struct SQLRuntimeTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         try (
             ["Timestamp,Duration"] +
-            (0..<100).map { index in "\"December 09, 2026 0:\\(index % 60):00\",0.1" }
+            (0..<100).map { index in
+                String(format: "2026-12-09T00:%02d:00Z,0.1", index % 60)
+            }
         ).joined(separator: "\n").write(
             to: folder.appendingPathComponent("table.csv"), atomically: true, encoding: .utf8
         )
@@ -343,6 +345,11 @@ struct SQLRuntimeTests {
             results: [], config: NrqlConnection(), workingDirectory: folder, timeout: 30
         )
         let native = SQLResult(value: result)
+        let rawTimestamp = native.value(row: 0, column: native.columnNames.firstIndex(of: "Timestamp")!)
+        #expect(rawTimestamp != nil, "Raw timestamp: \(String(describing: rawTimestamp))")
+        if case .string(let text) = rawTimestamp {
+            #expect(TableValueFormatter.parseDate(text) != nil, "Unparsed timestamp: \(text)")
+        }
         #expect(native.hasTimeColumn)
         #expect(native.numericColumnNames.contains("Duration"))
         #expect(ChartType.cases(for: native.chartShape).contains(.line))
@@ -361,7 +368,33 @@ struct SQLRuntimeTests {
                 cell.query.format?.type ?? .table
             )
         )
-        #expect(cell.query.resultContainer.map { ChartType.cases(for: $0).contains(.line) } == true)
+        let converted = try #require(cell.query.resultContainer)
+        #expect(converted.isSQL)
+        #expect(converted.isEvents)
+        #expect(converted.numberFieldNames.contains("Duration"))
+        #expect(converted.chartShape.rowCount == 100)
+        #expect(converted.chartShape.fieldCount <= 8)
+        #expect(converted.chartShape.isSQL)
+        #expect(converted.chartShape.isEvents)
+        #expect(converted.chartShape.numberFieldCount == 1)
+        #expect(ChartType.cases(for: converted.chartShape).contains(.line))
+    }
+
+    @Test func parsesNewRelicCSVDateFormat() throws {
+        let date = TableValueFormatter.parseDate("December 09, 2026 0:13:26")
+        #expect(date != nil)
+        #expect(TableValueFormatter.dateCopy(try #require(date)).hasPrefix("2026-12-09T00:13:26"))
+    }
+
+    @Test func sqlComparatorSortsTimestampValues() throws {
+        let result = SQLResult(value: .object([
+            "columns": .array([.string("Timestamp")]),
+            "rows": .array([
+                .object(["Timestamp": .string("2026-12-09T00:02:00Z")]),
+                .object(["Timestamp": .string("2026-12-09T00:01:00Z")]),
+            ]),
+        ]))
+        #expect(result.display(row: 0, column: 0) > result.display(row: 1, column: 0))
     }
 
     @Test func SQLCellKeepsNativeTableResultUntilChartIsRequested() async throws {
@@ -373,6 +406,53 @@ struct SQLRuntimeTests {
         } else {
             Issue.record("SQL query did not preserve its native table result")
         }
+
+    }
+
+    @Test func sqlResultKeepsProjectionOrder() async throws {
+        let result = try await SQLRuntime.runAsync(
+            "SELECT 3 AS zeta, 'a' AS alpha, 1 AS count",
+            results: [], config: NrqlConnection(), workingDirectory: nil, timeout: 30
+        )
+        #expect(SQLResult(value: result).columnNames == ["zeta", "alpha", "count"])
+    }
+
+    @Test func sqlRuntimeReportsExecutionAndMaterializationPhases() async throws {
+        final class Phases: @unchecked Sendable {
+            private let lock = NSLock()
+            private var values: [SQLRuntime.Phase] = []
+            func append(_ phase: SQLRuntime.Phase) { lock.withLock { values.append(phase) } }
+            func all() -> [SQLRuntime.Phase] { lock.withLock { values } }
+        }
+        let phases = Phases()
+        _ = try await SQLRuntime.runAsync(
+            "SELECT * FROM range(10)",
+            results: [], config: NrqlConnection(), workingDirectory: nil, timeout: 30,
+            onPhase: { phase in phases.append(phase) }
+        )
+        let labels = phases.all().map(\.label)
+        #expect(labels.contains("Preparing DuckDB"))
+        #expect(labels.contains("Executing DuckDB SQL"))
+        #expect(labels.contains("Reading DuckDB results"))
+        #expect(labels.contains("Preparing SQL result table"))
+    }
+
+    @Test func sqlTableSortsAndCopiesHundredLargeNumericRows() {
+        let values = (0..<100).reversed().map {
+            JSONValue.object([
+                "timestamp": .number(Decimal(1_700_000_000_000) + Decimal($0)),
+                "value": .number(Decimal($0)),
+            ])
+        }
+        let result = SQLResult(value: .object([
+            "columns": .array([.string("timestamp"), .string("value")]),
+            "rows": .array(values),
+        ]))
+        #expect(result.sortedRowIndices(by: 0, ascending: true).first == 99)
+        #expect(result.sortedRowIndices(by: 0, ascending: false).first == 0)
+        let copied = result.copyRows(Array(result.sortedRowIndices(by: 0, ascending: true).prefix(2)))
+        #expect(copied.split(separator: "\n").count == 3)
+        #expect(copied.contains("timestamp\tvalue"))
     }
 
     @Test func rejectsFilesOutsideWorkbookFolder() throws {

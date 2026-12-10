@@ -63,6 +63,8 @@ import CryptoKit
     private(set) var resultIsCached = false
     private(set) var resultCacheIsStale = false
     private(set) var cacheError: String?
+    private(set) var runStartedAt: Date?
+    private(set) var runStage = ""
 
     private(set) var loadedConnection: NrqlConnection.Snapshot?
     private(set) var loadedDocumentConfig: NrqlConnection?
@@ -245,6 +247,7 @@ import CryptoKit
             try NrqlConnection.parse(source.configuration ?? "")
         }
         setState(.running)
+        setRunStage(initialRunStage)
         setExecuted(nil)
         loadedBindings = nil
         executedBindings = nil
@@ -259,13 +262,21 @@ import CryptoKit
                     )
                 }
                 let timeout = try source.nrqlTimeout() ?? SQLRuntime.defaultTimeout
+                setRunStage("Running DuckDB SQL")
                 let value = try await SQLRuntime.runAsync(
                     nrql, results: results, config: defaults,
                     mapping: .init(configuration: source.configuration ?? ""),
                     workingDirectory: workingDirectory,
-                    timeout: timeout
+                    timeout: timeout,
+                    onPhase: { [weak self] phase in
+                        Task { @MainActor in
+                            guard let self, self.executionID == id else { return }
+                            self.setRunStage(phase.label)
+                        }
+                    }
                 )
                 guard !Task.isCancelled, executionID == id else { return }
+                setRunStage("Preparing SQL results")
                 setState(.sqlLoaded(SQLResult(value: value)))
                 return
             }
@@ -282,6 +293,7 @@ import CryptoKit
                 ? try defaults.effectiveConfiguration(profiles: profiles.load()) : NrqlConnection()
             let configSnapshot = consumesConfig ? documentConfig : nil
             if let script {
+                setRunStage("Running Lua script")
                 let outcome = await Self.runScript(script, results: results, config: documentConfig, console: console)
                 guard !Task.isCancelled, executionID == id else { return }
                 setState(outcome.state, documentConfig: configSnapshot, printedOutput: outcome.output)
@@ -291,6 +303,7 @@ import CryptoKit
                 guard graphQL.isClosed else {
                     throw NrqlConnection.ConfigurationError(message: "Close the GraphQL and variables fences with ```.")
                 }
+                setRunStage("Preparing GraphQL variables")
                 let variables = try await Task.detached {
                     try NrqlInterpolation.expandJSON(graphQL.variables, results: results, config: documentConfig)
                 }.value
@@ -299,10 +312,12 @@ import CryptoKit
                 let snapshot = try connection.snapshot(profiles: profiles.load(), requiresAccounts: false)
                 let config = try connection.resolve(profiles: profiles, requiresAccounts: false)
                 setExecuted(graphQL.operation, variables: try variables.encodedText(pretty: true))
+                setRunStage("Waiting for NerdGraph")
                 let value: JSONValue = try await NerdgraphClient(config: config, session: session).sendResponse(
                     graphQL.operation, variables: variables
                 )
                 guard !Task.isCancelled, executionID == id else { return }
+                setRunStage("Extracting bindings")
                 guard case .object = value else {
                     throw NrqlConnection.ConfigurationError(message: "Nerdgraph returned an invalid response: expected a JSON object.")
                 }
@@ -363,6 +378,7 @@ import CryptoKit
             let snapshot = try connection.snapshot(profiles: profiles.load())
             let config = try connection.resolve(profiles: profiles)
             setExecuted(sent)
+            setRunStage("Waiting for New Relic")
             let container = try await Queries(config: config, session: session).getNrqlData(query: sent, timeout: timeout)
             // a newer run has taken over, so don't clobber its state
             guard !Task.isCancelled, executionID == id else { return }
@@ -409,6 +425,8 @@ import CryptoKit
         resultIsCached = false
         resultCacheIsStale = false
         cacheError = nil
+        runStartedAt = nil
+        runStage = ""
         loadedConnection = nil
         loadedDocumentConfig = nil
         loadedBindings = nil
@@ -435,6 +453,7 @@ import CryptoKit
         default:
             loadedBindings = nil
             if case .running = newState {
+                runStartedAt = Date()
                 resultIsCached = false
                 resultCacheIsStale = false
                 cacheError = nil
@@ -445,6 +464,20 @@ import CryptoKit
 
     @MainActor func setCacheError(_ message: String?) {
         cacheError = message
+    }
+
+    @MainActor private func setRunStage(_ stage: String) {
+        runStage = stage
+    }
+
+    private var initialRunStage: String {
+        switch kind {
+        case .sql: "Preparing SQL"
+        case .lua: "Preparing Lua script"
+        case .nerdgraph: "Preparing GraphQL"
+        case .nrql: "Preparing query"
+        case .markdown, .config: "Preparing"
+        }
     }
     
     @MainActor private func setExecuted(_ nrql: String?, variables: String? = nil) {

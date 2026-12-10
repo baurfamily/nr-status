@@ -1132,8 +1132,21 @@ struct CellResultView: View {
         case .idle:
             EmptyView()
         case .running:
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: 80)
+            VStack(spacing: 6) {
+                ProgressView()
+                Text(query.runStage.isEmpty ? "Running" : query.runStage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let startedAt = query.runStartedAt {
+                    TimelineView(.periodic(from: startedAt, by: 1)) { context in
+                        Text(Self.elapsedText(from: startedAt, to: context.date))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .monospacedDigit()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 80)
         case .loaded(let container):
             if query.format?.hidesChart == true {
                 Text("\(container.data.count) rows (chart hidden)")
@@ -1192,6 +1205,12 @@ struct CellResultView: View {
             }
         )
             .frame(height: 12)
+    }
+
+    private static func elapsedText(from start: Date, to end: Date) -> String {
+        let seconds = max(0, Int(end.timeIntervalSince(start)))
+        if seconds < 60 { return "\(seconds)s elapsed" }
+        return "\(seconds / 60)m \(seconds % 60)s elapsed"
     }
 }
 

@@ -6,7 +6,7 @@ struct NrqlConnection: Equatable, Sendable {
     var accountIds: [Int]?
     var variables: [LuaRuntime.Variable] = []
 
-    struct Snapshot: Equatable, Sendable {
+    struct Snapshot: Codable, Equatable, Sendable {
         let profileID: UUID
         let host: String
         let accountIds: Set<Int>

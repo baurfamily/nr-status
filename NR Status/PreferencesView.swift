@@ -56,6 +56,9 @@ struct PreferencesView: View {
             AIAssistPreferencesView()
                 .tabItem { Label("AI Assist", systemImage: "sparkles") }
                 .tag("ai")
+            CachePreferencesView()
+                .tabItem { Label("Cache", systemImage: "externaldrive") }
+                .tag("cache")
         }
         .frame(minWidth: 740, minHeight: 520)
         .onAppear { load() }

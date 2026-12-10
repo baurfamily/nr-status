@@ -1,4 +1,4 @@
-# Workbook result cache — Spec (DRAFT, awaiting review)
+# Workbook result cache — Spec (approved)
 
 ## Goal
 

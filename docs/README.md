@@ -6,6 +6,7 @@
 - [AI Assist](AIAssist.md): draft cells with your own CLI, with source review and no chat interface.
 - [Configuration controls](ConfiguringCells.md): document and cell sidebars, display modes, and chart resizing.
 - [Publishing widgets](PublishingWidgets.md): publish, update, recover, and remove desktop widgets.
+- [Result cache](ResultCache.md): offline restore, cache locations, privacy, and clearing cached data.
 
 ## Workbook reference
 

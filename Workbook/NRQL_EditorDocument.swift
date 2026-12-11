@@ -217,6 +217,20 @@ struct NRQL_EditorDocument: FileDocument {
         }
     }
 
+    private func cacheEntry(for cell: NrqlCell, ordinal: Int) async {
+        guard let sourceURL,
+              let entry = WorkbookResultCache.snapshot(for: cell, ordinal: ordinal) else { return }
+        let cacheError = await Task.detached {
+            do {
+                try WorkbookResultCache.store(entry, workbook: sourceURL)
+                return nil as String?
+            } catch {
+                return error.localizedDescription
+            }
+        }.value
+        cell.query.setCacheError(cacheError)
+    }
+
     var focusedCell: NrqlCell? {
         cells.first { $0.id == focusedCellId }
     }
@@ -527,21 +541,10 @@ struct NRQL_EditorDocument: FileDocument {
                         results: Self.priorResults(in: all), defaults: defaults,
                         workingDirectory: workingDirectory
                     )
+                    let ordinal = all.filter(\.isRunnable).firstIndex(where: { $0.id == cell.id })
+                        .map { $0 + 1 }
+                    if let ordinal { await cacheEntry(for: cell, ordinal: ordinal) }
                     guard cell.query.hasResult else { continue }
-                    if let sourceURL,
-                       let ordinal = all.filter(\.isRunnable).firstIndex(where: { $0.id == cell.id })
-                        .map({ $0 + 1 }),
-                       let entry = WorkbookResultCache.snapshot(for: cell, ordinal: ordinal) {
-                        let cacheError = await Task.detached {
-                            do {
-                                try WorkbookResultCache.store(entry, workbook: sourceURL)
-                                return nil as String?
-                            } catch {
-                                return error.localizedDescription
-                            }
-                        }.value
-                        cell.query.setCacheError(cacheError)
-                    }
                     #if !WORKBOOK_WIDGET
                     if let plan = exportPlans.first(where: { $0.cellID == cell.id }) {
                         await ResultExporter.export(plan, query: cell.query)
@@ -550,6 +553,9 @@ struct NRQL_EditorDocument: FileDocument {
                 } catch {
                     guard !Task.isCancelled else { return }
                     cell.query.setState(.failed(error.localizedDescription))
+                    let ordinal = all.filter(\.isRunnable).firstIndex(where: { $0.id == cell.id })
+                        .map { $0 + 1 }
+                    if let ordinal { await cacheEntry(for: cell, ordinal: ordinal) }
                 }
             }
         }

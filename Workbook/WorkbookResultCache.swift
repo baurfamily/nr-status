@@ -50,6 +50,7 @@ enum WorkbookResultCache {
         var connection: NrqlConnection.Snapshot?
         var sqlFilePaths: [String]?
         var sqlSourceFiles: [SourceFile]?
+        var error: String? = nil
     }
 
     enum State: Codable, Sendable {
@@ -57,6 +58,7 @@ enum WorkbookResultCache {
         case sqlColumnar(JSONValue)
         case json(JSONValue, [CachedBinding])
         case console([String])
+        case failed(String)
     }
 
     struct CachedBinding: Codable, Sendable {
@@ -137,10 +139,19 @@ enum WorkbookResultCache {
                 })
             case .consoleLoaded:
                 return .console(cell.query.displayedConsole ?? [])
+            case .failed(let message):
+                return .failed(message)
             default:
                 return nil
             }
-        }(), let executedAt = cell.query.loadedAt else { return nil }
+        }() else { return nil }
+        let executedAt: Date
+        if case .failed = state {
+            executedAt = Date()
+        } else {
+            guard let loadedAt = cell.query.loadedAt else { return nil }
+            executedAt = loadedAt
+        }
 
         return Entry(
             schemaVersion: schemaVersion,
@@ -161,6 +172,27 @@ enum WorkbookResultCache {
         var entry = entry
         entry.sqlSourceFiles = entry.sqlFilePaths?.compactMap {
             sourceFile(for: $0, relativeTo: workbook.deletingLastPathComponent())
+        }
+        if case .failed(let message) = entry.state {
+            let manifestURL = directory.appendingPathComponent("manifest.json")
+            if let manifest = try? readManifest(at: manifestURL),
+               let existingItem = manifest.entries.first(where: {
+                   $0.ordinal == entry.ordinal && $0.sourceHash == entry.sourceHash
+               }),
+               let data = try? Data(contentsOf: directory.appendingPathComponent(existingItem.fileName)) {
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .iso8601
+                if let preserved = try? decoder.decode(Entry.self, from: data),
+                   !isFailed(preserved.state) {
+                    var preserved = preserved
+                    preserved.error = message
+                    entry = preserved
+                } else {
+                    entry.error = message
+                }
+            } else {
+                entry.error = message
+            }
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? FileManager.default.setAttributes(
@@ -300,11 +332,18 @@ enum WorkbookResultCache {
                 printedOutput: output, cachedAt: entry.executedAt,
                 cacheIsStale: cacheIsStale
             )
+        case .failed(let message):
+            query.setState(.failed(message))
         }
     }
 
     private static func digest(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func isFailed(_ state: State) -> Bool {
+        if case .failed = state { return true }
+        return false
     }
 
     private static func sqlFileReferences(in sql: String) -> [String] {

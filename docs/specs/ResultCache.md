@@ -102,7 +102,7 @@ Payload format:
 - After a cell transitions to any successful state, schedule one debounced cache
   write for that cell.
 - A later successful result atomically replaces the prior file for that cell.
-- A failed run never overwrites a valid cache.
+- A failed run records the error while preserving the last successful cache.
 - Clear-results clears memory only; it does not delete disk caches unless the
   user chooses the separate Clear Cache command.
 - Saving a workbook triggers manifest update and orphan cleanup.

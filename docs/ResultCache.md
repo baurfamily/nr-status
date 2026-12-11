@@ -21,7 +21,7 @@ separate cache directories.
 ## Behavior
 
 - Only successful results are cached.
-- A failed run does not replace the last successful cache.
+- A failed run records the error alongside the last successful cache.
 - Reopened cells show a disk icon and their previous result. Hover or activate
   it to see the relative snapshot age, exact timestamp, and stale reason.
 - Opening a workbook does not rerun queries automatically.

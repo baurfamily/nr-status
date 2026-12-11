@@ -474,6 +474,9 @@ struct CellView: View {
     @State private var draft: String?
     @State private var markdownText: String?
     @State private var markdownError: String?
+    @State private var isEditingTitle = false
+    @State private var titleDraft = ""
+    @FocusState private var titleFieldFocused: Bool
 
     private var liveText: String { draft ?? cell.editorText }
 
@@ -905,15 +908,46 @@ struct CellView: View {
     private var headerIdentity: some View {
         HStack(spacing: 8) {
             collapseButton
-            Text(cell.query.title)
-                .font(.headline)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .layoutPriority(-1)
+            if isEditingTitle {
+                TextField("Title", text: $titleDraft)
+                    .font(.headline)
+                    .textFieldStyle(.plain)
+                    .focused($titleFieldFocused)
+                    .onSubmit(commitTitle)
+                    .onExitCommand {
+                        isEditingTitle = false
+                        titleFieldFocused = false
+                    }
+                    .onChange(of: titleFieldFocused) { _, isFocused in
+                        if !isFocused, isEditingTitle {
+                            commitTitle()
+                        }
+                    }
+                    .onAppear {
+                        titleFieldFocused = true
+                    }
+            } else {
+                Text(cell.query.title)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(-1)
+                    .onTapGesture(count: 2) {
+                        titleDraft = cell.query.title
+                        isEditingTitle = true
+                    }
+            }
             outputStatusButton
             publicationBadge
         }
         .frame(maxWidth: 280, alignment: .leading)
+    }
+
+    private func commitTitle() {
+        guard isEditingTitle else { return }
+        cell.setTitle(titleDraft)
+        isEditingTitle = false
+        titleFieldFocused = false
     }
 
     private var headerActions: some View {

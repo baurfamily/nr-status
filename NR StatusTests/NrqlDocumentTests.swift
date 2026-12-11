@@ -1871,6 +1871,33 @@ struct MarkdownParserTests {
     @Test func rendersInlineHtml() {
         #expect(MarkdownParser.html("Use **bold**, *it* and `a<b`") == "<p>Use <strong>bold</strong>, <em>it</em> and <code>a&lt;b</code></p>")
     }
+
+    @Test func parsesAndRendersTables() {
+        let markdown = """
+        | Name | Status |
+        | :--- | ---: |
+        | Ada | **Ready** |
+        | Grace | On call |
+        """
+
+        #expect(MarkdownParser.blocks(markdown) == [
+            .table(headers: ["Name", "Status"], rows: [
+                ["Ada", "**Ready**"],
+                ["Grace", "On call"],
+            ])
+        ])
+        #expect(MarkdownParser.html(markdown) == """
+        <table>
+        <thead>
+        <tr><th>Name</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+        <tr><td>Ada</td><td><strong>Ready</strong></td></tr>
+        <tr><td>Grace</td><td>On call</td></tr>
+        </tbody>
+        </table>
+        """)
+    }
 }
 
 struct NrqlStaleTests {

@@ -15,6 +15,7 @@ enum MarkdownBlock: Equatable {
     case quote(String)
     case code(String)
     case rule
+    case table(headers: [String], rows: [[String]])
 }
 
 enum MarkdownParser {
@@ -34,7 +35,10 @@ enum MarkdownParser {
         }
 
         var code: [String]?
-        for line in text.components(separatedBy: "\n") {
+        let lines = text.components(separatedBy: "\n")
+        var lineIndex = 0
+        while lineIndex < lines.count {
+            let line = lines[lineIndex]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if code != nil {
                 if trimmed == "```" {
@@ -48,6 +52,11 @@ enum MarkdownParser {
                 code = []
             } else if trimmed.isEmpty {
                 flush()
+            } else if let table = tableParts(lines: lines, startingAt: lineIndex) {
+                flush()
+                blocks.append(.table(headers: table.headers, rows: table.rows))
+                lineIndex = table.nextIndex
+                continue
             } else if let heading = headingParts(trimmed) {
                 flush()
                 blocks.append(.heading(level: heading.level, text: heading.text))
@@ -67,10 +76,70 @@ enum MarkdownParser {
                 if !bullets.isEmpty || !numbered.isEmpty || !quote.isEmpty { flush() }
                 paragraph.append(trimmed)
             }
+            lineIndex += 1
         }
         if let code { blocks.append(.code(code.joined(separator: "\n"))) }
         flush()
         return blocks
+    }
+
+    private static func tableParts(lines: [String], startingAt index: Int) -> (headers: [String], rows: [[String]], nextIndex: Int)? {
+        guard index + 1 < lines.count,
+              let headers = tableRow(lines[index]),
+              let separators = tableRow(lines[index + 1]),
+              headers.count == separators.count,
+              separators.count > 0,
+              separators.allSatisfy(isTableSeparator)
+        else { return nil }
+
+        var rows: [[String]] = []
+        var nextIndex = index + 2
+        while nextIndex < lines.count {
+            let trimmed = lines[nextIndex].trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty,
+                  let row = tableRow(lines[nextIndex]),
+                  row.contains(where: { !$0.isEmpty }) || trimmed.contains("|")
+            else { break }
+            rows.append(row)
+            nextIndex += 1
+        }
+        return (headers, rows, nextIndex)
+    }
+
+    private static func tableRow(_ line: String) -> [String]? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.contains("|") else { return nil }
+
+        var cells: [String] = []
+        var cell = ""
+        var escaped = false
+        for character in trimmed {
+            if escaped {
+                if character == "|" { cell.append("|") }
+                else { cell.append("\\"); cell.append(character) }
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else if character == "|" {
+                cells.append(cell.trimmingCharacters(in: .whitespaces))
+                cell = ""
+            } else {
+                cell.append(character)
+            }
+        }
+        if escaped { cell.append("\\") }
+        cells.append(cell.trimmingCharacters(in: .whitespaces))
+
+        if trimmed.hasPrefix("|") { cells.removeFirst() }
+        if trimmed.hasSuffix("|"), !trimmed.hasSuffix("\\|") { cells.removeLast() }
+        return cells.isEmpty ? nil : cells
+    }
+
+    private static func isTableSeparator(_ text: String) -> Bool {
+        var value = text.trimmingCharacters(in: .whitespaces)
+        if value.hasPrefix(":") { value.removeFirst() }
+        if value.hasSuffix(":") { value.removeLast() }
+        return value.count >= 3 && value.allSatisfy { $0 == "-" }
     }
 
     private static func headingParts(_ line: String) -> (level: Int, text: String)? {
@@ -109,6 +178,12 @@ enum MarkdownParser {
             case .quote(let text): "<blockquote>\(inlineHTML(text))</blockquote>"
             case .code(let text): "<pre>\(escape(text))</pre>"
             case .rule: "<hr>"
+            case .table(let headers, let rows):
+                let headerCells = headers.map { "<th>\(inlineHTML($0))</th>" }.joined()
+                let bodyRows = rows.map { row in
+                    "<tr>" + row.map { "<td>\(inlineHTML($0))</td>" }.joined() + "</tr>"
+                }.joined(separator: "\n")
+                "<table>\n<thead>\n<tr>\(headerCells)</tr>\n</thead>\n<tbody>\n\(bodyRows)\n</tbody>\n</table>"
             }
         }.joined(separator: "\n")
     }
@@ -183,6 +258,26 @@ struct MarkdownView: View {
                 .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
         case .rule:
             Divider()
+        case .table(let headers, let rows):
+            VStack(alignment: .leading, spacing: 0) {
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+                    GridRow {
+                        ForEach(Array(headers.enumerated()), id: \.offset) { _, header in
+                            Text(MarkdownParser.inline(header))
+                                .fontWeight(.semibold)
+                        }
+                    }
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        GridRow {
+                            ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                                Text(MarkdownParser.inline(cell))
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

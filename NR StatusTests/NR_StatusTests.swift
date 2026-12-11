@@ -11,6 +11,20 @@ import AppKit
 import SwiftUI
 @testable import NR_Status
 
+struct WorkbookTextSizeTests {
+    @Test func textSizeStepsStayWithinBounds() {
+        #expect(WorkbookTextSize.increased(WorkbookTextSize.maximumSize) == WorkbookTextSize.maximumSize)
+        #expect(WorkbookTextSize.decreased(WorkbookTextSize.minimumSize) == WorkbookTextSize.minimumSize)
+        #expect(WorkbookTextSize.increased(13) == 14)
+        #expect(WorkbookTextSize.decreased(13) == 12)
+    }
+
+    @Test func textSizeClampsPersistedValues() {
+        #expect(WorkbookTextSize.clamped(100) == WorkbookTextSize.maximumSize)
+        #expect(WorkbookTextSize.clamped(-1) == WorkbookTextSize.minimumSize)
+    }
+}
+
 @MainActor
 struct BindingResultsLayoutTests {
     private func scrollViewCount(in view: NSView) -> Int {

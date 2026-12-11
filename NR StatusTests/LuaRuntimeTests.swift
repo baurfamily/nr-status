@@ -128,6 +128,47 @@ struct LuaRuntimeTests {
         #expect(try LuaRuntime.run("return config.doubled", config: .init(variables: documentBindings)).value.intValue == 20)
     }
 
+    @Test func documentSelectorBindingsParseAndRunTypedValues() throws {
+        let config = try NrqlConnection.parseDocumentConfig("""
+            bindings:
+              - name: window
+                value: 1 day ago
+                type: select
+                options:
+                  - 1 day ago
+                  - 1 week ago
+              - name: threshold
+                value: 0.5
+                type: slider
+                options:
+                  min: 0
+                  max: 1
+                  step: 0.05
+              - name: enabled
+                value: true
+                type: boolean
+              - name: names
+                value: "Checkout\nPayments"
+                type: text
+                options:
+                  array: true
+            """)
+        let window = config.variables.first(where: { $0.name == "window" })
+        #expect(window?.type == .select)
+        #expect(window?.options?.values == ["1 day ago", "1 week ago"])
+        let threshold = config.variables.first(where: { $0.name == "threshold" })
+        #expect(threshold?.options?.min == 0)
+        #expect(threshold?.options?.max == 1)
+        #expect(threshold?.options?.step == 0.05)
+        let value = try LuaRuntime.run(
+            "return { threshold = config.threshold, enabled = config.enabled, firstName = config.names[1] }",
+            config: config
+        ).value
+        #expect(value.tableValue?["threshold"]?.numberValue == 0.5)
+        #expect(value.tableValue?["enabled"]?.boolValue == true)
+        #expect(value.tableValue?["firstName"]?.stringValue == "Checkout")
+    }
+
     @Test func sandboxRemovesIOAndLoad() throws {
         #expect(try LuaRuntime.run("return io == nil").value.boolValue == true)
         #expect(try LuaRuntime.run("return load == nil").value.boolValue == true)

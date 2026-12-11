@@ -104,6 +104,25 @@ struct ConfigurationYAML {
         }
     }
 
+    /// Returns binding entries without flattening nested selector options.
+    func bindingMappings(_ key: String) throws -> [[String: Node]] {
+        guard let value = fields.first(where: { $0.key == key })?.value else { return [] }
+        guard let sequence = value.sequence else {
+            throw ConfigurationError(message: "'\(key)' must be an array of mappings.")
+        }
+        return try sequence.map { node in
+            guard let mapping = node.mapping else {
+                throw ConfigurationError(message: "Each '\(key)' entry must be a mapping.")
+            }
+            return try Dictionary(uniqueKeysWithValues: mapping.map { field in
+                guard let name = field.key.scalar?.string else {
+                    throw ConfigurationError(message: "'\(key)' entry keys must be strings.")
+                }
+                return (name, field.value)
+            })
+        }
+    }
+
     var displayFields: [(key: String, value: String)] {
         fields.map { field in
             let value = field.value.scalar.map { field.value.null == nil ? $0.string : "" }
@@ -135,6 +154,30 @@ struct ConfigurationYAML {
         }
 
         return try updating(key, replacement: nodes.isEmpty ? nil : Node(nodes))
+    }
+
+    func updatingSelectorBindings(_ key: String, mappings: [[(String, SelectorField)]]) throws -> String {
+        let nodes = mappings.map { fields in
+            Node(fields.map { pair in
+                let node: Node
+                switch pair.1 {
+                case .scalar(let value):
+                    node = Node(value, Tag(.str))
+                case .strings(let values):
+                    node = Node(values.map { Node($0, Tag(.str)) })
+                case .mapping(let fields):
+                    node = Node(fields.map { (Node($0.key), Node($0.value, Tag(.str))) })
+                }
+                return (Node(pair.0), node)
+            })
+        }
+        return try updating(key, replacement: nodes.isEmpty ? nil : Node(nodes))
+    }
+
+    enum SelectorField {
+        case scalar(String)
+        case strings([String])
+        case mapping([(key: String, value: String)])
     }
 
     func updating(_ key: String, mapping: [(String, String)]) throws -> String {

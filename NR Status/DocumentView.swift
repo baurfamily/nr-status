@@ -425,6 +425,7 @@ struct DocumentView: View {
 struct CellView: View {
     @Environment(\.colorScheme) private var colorScheme: ColorScheme
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.workbookTextSize) private var workbookTextSize
 
     @Binding var cell: NrqlCell
     let isFocused: Bool
@@ -504,10 +505,16 @@ struct CellView: View {
 
     // the editor scrolls itself, so give it room for the lines it has
     private var editorHeight: CGFloat {
-        CGFloat(max(liveText.split(separator: "\n", omittingEmptySubsequences: false).count, 2)) * 18 + 16
+        CGFloat(max(liveText.split(separator: "\n", omittingEmptySubsequences: false).count, 2)) * (workbookTextSize + 5) + 16
     }
 
     private var isRenderedMarkdown: Bool { cell.kind == .markdown && !isFocused }
+
+    private func codeTheme() -> Theme {
+        var theme = colorScheme == .dark ? Theme.defaultDark : Theme.defaultLight
+        theme.fontSize = workbookTextSize
+        return theme
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -672,8 +679,8 @@ struct CellView: View {
         }
         .environment(\.codeEditorSetActions, CodeEditor.SetActions { service.setCompletionAction($0.completions) })
         .environment(\.codeEditorLayoutConfiguration, CodeEditor.LayoutConfiguration(showMinimap: false, wrapText: true))
-        .environment(\.codeEditorTheme, colorScheme == .dark ? Theme.defaultDark : Theme.defaultLight)
-        .frame(height: CGFloat(max(text.components(separatedBy: "\n").count, 3)) * 18 + 16)
+        .environment(\.codeEditorTheme, codeTheme())
+        .frame(height: CGFloat(max(text.components(separatedBy: "\n").count, 3)) * (workbookTextSize + 5) + 16)
         .background(EditorFocusAnchor(focusRequested: !variables && cell.focusOnAppear, onRun: {
             onFocus()
             onRun()
@@ -800,7 +807,7 @@ struct CellView: View {
             configService.setCompletionAction($0.completions)
         })
         .environment(\.codeEditorLayoutConfiguration, CodeEditor.LayoutConfiguration(showMinimap: false, wrapText: true))
-        .environment(\.codeEditorTheme, (colorScheme == .dark ? Theme.defaultDark : Theme.defaultLight))
+        .environment(\.codeEditorTheme, codeTheme())
         .frame(height: editorHeight)
         .background(EditorFocusAnchor(focusRequested: cell.focusOnAppear, onRun: cell.isRunnable ? {
             onFocus()

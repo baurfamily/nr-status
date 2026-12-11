@@ -263,7 +263,18 @@ enum ResultExporter {
         let checkbox = NSButton(checkboxWithTitle: "Update this file after every successful run", target: nil, action: nil)
         checkbox.state = recurring ? .on : .off
         checkbox.isEnabled = canDisableRecurring && workbook != nil
-        panel.accessoryView = checkbox
+        checkbox.lineBreakMode = .byTruncatingTail
+        let accessory = NSView()
+        accessory.translatesAutoresizingMaskIntoConstraints = false
+        accessory.addSubview(checkbox)
+        checkbox.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            accessory.heightAnchor.constraint(greaterThanOrEqualToConstant: 36),
+            checkbox.leadingAnchor.constraint(equalTo: accessory.leadingAnchor, constant: 20),
+            checkbox.trailingAnchor.constraint(lessThanOrEqualTo: accessory.trailingAnchor, constant: -20),
+            checkbox.centerYAnchor.constraint(equalTo: accessory.centerYAnchor),
+        ])
+        panel.accessoryView = accessory
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         let format = Format(rawValue: url.pathExtension.lowercased()) ?? preferred
         return (url, format, workbook != nil && checkbox.state == .on)

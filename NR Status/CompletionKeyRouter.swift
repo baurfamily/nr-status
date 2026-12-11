@@ -48,7 +48,7 @@ enum CompletionKeyRouter {
             guard event.keyCode == returnKey || event.keyCode == enterKey,
                   let editor = event.window?.firstResponder as? NSTextView, editor.isEditable,
                   returnAction(modifiers: event.modifierFlags, completionVisible: false, defaults: defaults) == .runQuery,
-                  EditorFocusAnchor.runQuery(for: editor) else { return event }
+                  EditorFocusAnchor.runQuery(for: editor, modifiers: event.modifierFlags) else { return event }
             return nil
         }
 
@@ -69,7 +69,8 @@ enum CompletionKeyRouter {
             case .insertNewline, .runQuery:
                 let editor = completionEditor(for: panel)
                 handler.keyDown(with: escapeEvent(like: event) ?? event)
-                if action == .runQuery, let editor, EditorFocusAnchor.runQuery(for: editor) { return nil }
+                if action == .runQuery, let editor,
+                   EditorFocusAnchor.runQuery(for: editor, modifiers: event.modifierFlags) { return nil }
                 if event.modifierFlags.contains(.command) { return event }
                 editor?.insertNewline(nil)
                 return nil

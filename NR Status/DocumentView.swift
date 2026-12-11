@@ -878,78 +878,105 @@ struct CellView: View {
     }
 
     private var codeHeader: some View {
-        ZStack {
+        GeometryReader { proxy in
             HStack(spacing: 8) {
-                collapseButton
-
-                Text(cell.query.title)
-                    .font(.headline)
-                outputStatusButton
-                publicationBadge
+                headerIdentity
                 Spacer(minLength: 8)
-
-                if let sent = cell.kind == .nerdgraph ? cell.query.executedVariables : cell.query.executedNrql {
-                    Button(cell.kind == .nerdgraph ? "Variables Sent" : "Query Sent", systemImage: "text.alignleft") {
-                        showsSentQuery.toggle()
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help(cell.kind == .nerdgraph ? "Show the interpolated variables that were sent" : "Show the query that was sent")
-                    .popover(isPresented: $showsSentQuery) {
-                        Text(sent)
-                            .font(.system(.body, design: .monospaced))
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(width: 480, alignment: .leading)
-                            .padding()
-                    }
+                if cell.query.hasChartResult && !showsChartSettings && proxy.size.width >= expandedSelectorMinimumWidth {
+                    chartSelector(compact: false)
+                } else if cell.query.hasChartResult && !showsChartSettings {
+                    chartSelector(compact: true)
                 }
+                Spacer(minLength: 8)
+                headerActions
+            }
+        }
+        .frame(height: 28)
+    }
 
-                aiAssistButton
-                configurationButton
-                if cell.kind == .nerdgraph {
-                    Button("Nerdgraph Documentation", systemImage: "questionmark.circle") {
-                        onFocus()
-                        followGraphqlDocumentation()
-                        openWindow(id: "graphql-documentation")
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help("Open Nerdgraph documentation for the current query position")
-                }
+    private var expandedSelectorMinimumWidth: CGFloat {
+        let modeCount = ChartAvailability(result: cell.query, kind: cell.kind).availableModes.count
+        let selectorWidth = CGFloat(modeCount) * 32 + 36
+        let identityWidth: CGFloat = 280
+        let actionWidth: CGFloat = cell.kind == .nerdgraph ? 250 : 220
+        return identityWidth + selectorWidth + actionWidth
+    }
 
-                if !warnings.isEmpty {
-                    Button("Warnings", systemImage: "exclamationmark.triangle.fill") {
-                        showsWarnings.toggle()
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.yellow)
-                    .help(warnings.joined(separator: "\n"))
-                    .popover(isPresented: $showsWarnings) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(warnings, id: \.self) { Text($0) }
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(width: 320, alignment: .leading)
-                        .padding()
-                    }
-                }
+    private var headerIdentity: some View {
+        HStack(spacing: 8) {
+            collapseButton
+            Text(cell.query.title)
+                .font(.headline)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(-1)
+            outputStatusButton
+            publicationBadge
+        }
+        .frame(maxWidth: 280, alignment: .leading)
+    }
 
-                Button("Run", systemImage: "play.fill") {
-                    onFocus()
-                    onRun()
+    private var headerActions: some View {
+        HStack(spacing: 8) {
+            if let sent = cell.kind == .nerdgraph ? cell.query.executedVariables : cell.query.executedNrql {
+                Button(cell.kind == .nerdgraph ? "Variables Sent" : "Query Sent", systemImage: "text.alignleft") {
+                    showsSentQuery.toggle()
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
-                .disabled(!cell.isRunnable || cell.query.isRunning)
+                .help(cell.kind == .nerdgraph ? "Show the interpolated variables that were sent" : "Show the query that was sent")
+                .popover(isPresented: $showsSentQuery) {
+                    Text(sent)
+                        .font(.system(.body, design: .monospaced))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 480, alignment: .leading)
+                        .padding()
+                }
+            }
 
-                actionsMenu
+            aiAssistButton
+            configurationButton
+            if cell.kind == .nerdgraph {
+                Button("Nerdgraph Documentation", systemImage: "questionmark.circle") {
+                    onFocus()
+                    followGraphqlDocumentation()
+                    openWindow(id: "graphql-documentation")
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .help("Open Nerdgraph documentation for the current query position")
             }
-            if cell.query.hasChartResult && !showsChartSettings {
-                chartSelector
+
+            if !warnings.isEmpty {
+                Button("Warnings", systemImage: "exclamationmark.triangle.fill") {
+                    showsWarnings.toggle()
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .foregroundStyle(.yellow)
+                .help(warnings.joined(separator: "\n"))
+                .popover(isPresented: $showsWarnings) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(warnings, id: \.self) { Text($0) }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 320, alignment: .leading)
+                    .padding()
+                }
             }
+
+            Button("Run", systemImage: "play.fill") {
+                onFocus()
+                onRun()
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .disabled(!cell.isRunnable || cell.query.isRunning)
+
+            actionsMenu
         }
+        .fixedSize()
     }
 
     @ViewBuilder private var outputStatusButton: some View {
@@ -1013,7 +1040,7 @@ struct CellView: View {
         }
     }
 
-    @ViewBuilder private var chartSelector: some View {
+    @ViewBuilder private func chartSelector(compact: Bool) -> some View {
         let availability = ChartAvailability(result: cell.query, kind: cell.kind)
         let available = availability.availableModes
         let configured = NrqlCellSource.value("chart", in: cell.configurationText).lowercased()
@@ -1024,7 +1051,29 @@ struct CellView: View {
                     ? .chart(.table)
                     : availability.availableTypes.first.map(QuickDisplayMode.chart) ?? .chart(.table))
         HStack(spacing: 4) {
-            ViewThatFits(in: .horizontal) {
+            if compact {
+                Menu {
+                    ForEach(available) { mode in
+                        Button {
+                            selectDisplay(mode, currentlySelected: mode == selected)
+                        } label: {
+                            if mode == selected {
+                                Label(mode.title, systemImage: "checkmark")
+                            } else {
+                                Text(mode.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Label(
+                        selected?.title ?? "Display hidden",
+                        systemImage: selected?.systemImage ?? "eye.slash"
+                    )
+                    .labelStyle(.iconOnly)
+                }
+                .menuStyle(.borderlessButton)
+                .accessibilityLabel("Chart display: \(selected?.title ?? "Hidden")")
+            } else {
                 HStack(spacing: 2) {
                     ForEach(available) { mode in
                         Button {
@@ -1048,29 +1097,7 @@ struct CellView: View {
                 }
                 .padding(2)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
-
-                Menu {
-                    ForEach(available) { mode in
-                        Button {
-                            selectDisplay(mode, currentlySelected: mode == selected)
-                        } label: {
-                            if mode == selected {
-                                Label(mode.title, systemImage: "checkmark")
-                            } else {
-                                Text(mode.title)
-                            }
-                        }
-                    }
-                } label: {
-                            Label(
-                                selected?.title ?? "Display hidden",
-                                systemImage: selected?.systemImage ?? "eye.slash"
-                            )
-                        .labelStyle(.iconOnly)
-                }
-                .menuStyle(.borderlessButton)
             }
-            .fixedSize()
             Button("Chart availability", systemImage: "questionmark.circle") {
                 showsChartHelp.toggle()
             }
@@ -1134,7 +1161,6 @@ struct CellView: View {
                 Button("Save Result As…", systemImage: "square.and.arrow.down") {
                     onSaveResult()
                 }
-                Divider()
             }
             if cell.kind == .config {
                 Button("Publish All Widgets...", action: onPublishAll)

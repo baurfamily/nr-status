@@ -19,7 +19,7 @@ struct WorkbookBindingGroup: Identifiable {
                     let binding = connection.variables.first { $0.name == name }
                     return BindingResult(
                         name: name, expression: binding?.expression, value: fields[name],
-                        namespace: "config", literalValue: binding?.value
+                        namespace: "config", literalValue: binding?.value, variable: binding
                     )
                 }
             } else {
@@ -84,6 +84,7 @@ struct WorkbookBindingsView: View {
     let document: NRQL_EditorDocument
     let profiles: NerdgraphProfiles.Settings
     var onJumpToCell: (UUID) -> Void = { _ in }
+    var onDocumentChange: ((NRQL_EditorDocument) -> Void)?
 
     var body: some View {
         ScrollView(.vertical) {
@@ -108,7 +109,15 @@ struct WorkbookBindingsView: View {
                             if let warning = group.warning {
                                 Text(warning).font(.caption).foregroundStyle(.orange).textSelection(.enabled)
                             }
-                            BindingResultsView(bindings: group.bindings, resultContainer: group.resultContainer)
+                            BindingResultsView(
+                                bindings: group.bindings,
+                                resultContainer: group.resultContainer,
+                                onDocumentBindingChange: { name, value in
+                                    var updated = document
+                                    try updated.setDocumentBinding(name: name, value: value)
+                                    onDocumentChange?(updated)
+                                }
+                            )
                         }
                         .padding(.leading, 12)
                     }

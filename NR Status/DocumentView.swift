@@ -63,6 +63,8 @@ struct DocumentView: View {
             WorkbookBindingsView(document: document, profiles: profileSettings, onJumpToCell: { id in
                 document.revealCell(id)
                 cellRevealRequest = UUID()
+            }, onDocumentChange: { updated in
+                document = updated
             })
                 .inspectorColumnWidth(min: 320, ideal: 440, max: 650)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in

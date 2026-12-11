@@ -16,6 +16,7 @@ struct BarChartConfigView: View {
                 if !config.resultContainer.isTimeseries {
                     Toggle("Pivot Fields & Facets", isOn: $config.bar.pivotData)
                 }
+                Toggle("Horizontal Bars", isOn: $config.bar.isHorizontal)
                 Stepper("Show \(config.bar.otherThreshold) facets", value: $config.bar.otherThreshold, in: 2...15)
                 
                 if config.fields.count > 1 {

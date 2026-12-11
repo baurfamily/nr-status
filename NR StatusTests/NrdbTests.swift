@@ -32,6 +32,19 @@ struct NrdbTests {
     @Test func barCategoryLabelsIncludeWrapOpportunities() {
         #expect(BarChart.wrappedAxisLabel("Controller/Migrate_entities") ==
             "Controller/\u{200B}Migrate_\u{200B}entities")
+        #expect(BarChart.exactValue(1234.5) == "1,234.5")
+    }
+
+    @Test func barFormatAppliesHorizontalOrientation() throws {
+        let faceted = try container(results:
+            #" [{"facet":"API","count":10},{"facet":"Web","count":20}]"#
+        )
+        var config = ChartConfiguration(resultContainer: faceted)
+        ChartFormat.parseMetadata("chart: bar\nattributes: horizontal").apply(to: config)
+        #expect(config.bar.isHorizontal)
+
+        ChartFormat.parseMetadata("chart: bar").apply(to: config)
+        #expect(!config.bar.isHorizontal)
     }
 
     @Test(arguments: [

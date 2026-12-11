@@ -78,74 +78,6 @@ struct BindingValueView: View {
                 }
             }
 
-            private struct DocumentBindingControl: View {
-                let name: String
-                let variable: LuaRuntime.Variable
-                let value: JSONValue?
-                let onChange: ((String, String) throws -> Void)?
-
-                private var currentText: String {
-                    variable.value ?? ""
-                }
-
-                var body: some View {
-                    switch variable.type {
-                    case .select:
-                        Picker("", selection: Binding(
-                            get: { variable.value ?? "" },
-                            set: { try? onChange?(name, $0) }
-                        )) {
-                            ForEach(variable.options?.values ?? [], id: \.self) { option in
-                                Text(option).tag(option)
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(maxWidth: 220, alignment: .leading)
-                    case .slider:
-                        let min = variable.options?.min ?? 0
-                        let max = variable.options?.max ?? 1
-                        let step = variable.options?.step ?? 1
-                        let current = Double(currentText) ?? min
-                        Slider(
-                            value: Binding(
-                                get: { current },
-                                set: { try? onChange?(name, formatSliderValue($0)) }
-                            ),
-                            in: min...max,
-                            step: step
-                        )
-                        .frame(width: 220)
-                    case .boolean:
-                        Toggle("", isOn: Binding(
-                            get: { (variable.value ?? "").lowercased() == "true" },
-                            set: { try? onChange?(name, $0 ? "true" : "false") }
-                        ))
-                        .labelsHidden()
-                    case .number:
-                        TextField("Number", text: Binding(
-                            get: { currentText },
-                            set: { try? onChange?(name, $0) }
-                        ))
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 220)
-                    case .text, .array:
-                        TextField("Value", text: Binding(
-                            get: { currentText },
-                            set: { try? onChange?(name, $0) }
-                        ), axis: .vertical)
-                        .textFieldStyle(.roundedBorder)
-                        .lineLimit(1...5)
-                        .frame(width: 220)
-                    case nil:
-                        EmptyView()
-                    }
-                }
-
-                private func formatSliderValue(_ value: Double) -> String {
-                    if value.rounded() == value { return String(format: "%.0f", value) }
-                    return String(value)
-                }
-            }
         } else {
             Text(binding.summary)
                 .foregroundStyle(binding.error == nil ? Color.secondary : .red)
@@ -153,6 +85,73 @@ struct BindingValueView: View {
                 .help(binding.summary)
                 .textSelection(.enabled)
         }
+    }
+}
+
+private struct DocumentBindingControl: View {
+    let name: String
+    let variable: LuaRuntime.Variable
+    let value: JSONValue?
+    let onChange: ((String, String) throws -> Void)?
+
+    private var currentText: String { variable.value ?? "" }
+
+    var body: some View {
+        switch variable.type {
+        case .select:
+            Picker("", selection: Binding(
+                get: { variable.value ?? "" },
+                set: { try? onChange?(name, $0) }
+            )) {
+                ForEach(variable.options?.values ?? [], id: \.self) { option in
+                    Text(option).tag(option)
+                }
+            }
+            .labelsHidden()
+            .frame(maxWidth: 220, alignment: .leading)
+        case .slider:
+            let min = variable.options?.min ?? 0
+            let max = variable.options?.max ?? 1
+            let step = variable.options?.step ?? 1
+            let current = Double(currentText) ?? min
+            Slider(
+                value: Binding(
+                    get: { current },
+                    set: { try? onChange?(name, formatSliderValue($0)) }
+                ),
+                in: min...max,
+                step: step
+            )
+            .frame(width: 220)
+        case .boolean:
+            Toggle("", isOn: Binding(
+                get: { (variable.value ?? "").lowercased() == "true" },
+                set: { try? onChange?(name, $0 ? "true" : "false") }
+            ))
+            .labelsHidden()
+        case .number:
+            TextField("Number", text: Binding(
+                get: { currentText },
+                set: { try? onChange?(name, $0) }
+            ))
+            .textFieldStyle(.roundedBorder)
+            .frame(width: 220)
+        case .text, .array:
+            TextField("Value", text: Binding(
+                get: { currentText },
+                set: { try? onChange?(name, $0) }
+            ), axis: .vertical)
+            .textFieldStyle(.roundedBorder)
+            .lineLimit(1...5)
+            .frame(width: 220)
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private func formatSliderValue(_ value: Double) -> String {
+        if value.rounded() == value { return String(format: "%.0f", value) }
+        return String(value)
     }
 }
 

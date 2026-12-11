@@ -107,6 +107,20 @@ struct NrdbTests {
         #expect(container.allFacets == ["a", "b"])
     }
 
+    @Test func ordinaryAndMultiFacetTablesIncludeFacetValues() throws {
+        let single = try container(results: #"[{"facet":"API","count":10},{"facet":"Web","count":20}]"#)
+        let singleTable = TableChart(config: ChartConfiguration(resultContainer: single))
+        #expect(singleTable.hasFacetColumn)
+        #expect(singleTable.facetValue(in: single.data[0]) == "API")
+        #expect(singleTable.facetValue(in: single.data[1]) == "Web")
+
+        let multiple = try container(results: #"[{"facet":["app","200"],"count":10},{"facet":["web","500"],"count":20}]"#)
+        let multipleTable = TableChart(config: ChartConfiguration(resultContainer: multiple))
+        #expect(multipleTable.hasFacetColumn)
+        #expect(multipleTable.facetValue(in: multiple.data[0]) == "app, 200")
+        #expect(multipleTable.facetValue(in: multiple.data[1]) == "web, 500")
+    }
+
     @Test func comparisonShiftsPreviousPeriodForward() throws {
         let container = try container(results: """
         [

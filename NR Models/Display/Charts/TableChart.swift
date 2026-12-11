@@ -17,6 +17,14 @@ struct TableChart : View {
     var resultContainer: NrdbResultContainer {
         config.resultContainer
     }
+
+    var hasFacetColumn: Bool {
+        resultContainer.isFaceted || resultContainer.isMultiFaceted
+    }
+
+    func facetValue(in datum: NrdbResults.Datum) -> String {
+        datum.facet ?? datum.facets?.joined(separator: ", ") ?? ""
+    }
     
     func value(for field: String, in datum: NrdbResults.Datum?) -> String {
         guard let datum else { return "" }
@@ -175,7 +183,7 @@ struct TableChart : View {
 
     private var widgetHeadings: [String] {
         (resultContainer.isTimeseries || resultContainer.isEvents ? ["Timestamp"] : [])
-            + (resultContainer.isFaceted || resultContainer.isMultiFaceted ? ["Facet"] : [])
+            + (hasFacetColumn ? ["Facet"] : [])
             + columns.map(\.title)
     }
 
@@ -185,8 +193,8 @@ struct TableChart : View {
             values.append(resultContainer.comparisonDate(for: row.datum)
                 .map(TableValueFormatter.dateDisplay) ?? "")
         }
-        if resultContainer.isFaceted || resultContainer.isMultiFaceted {
-            values.append(row.datum.facet ?? row.datum.facets?.joined(separator: ", ") ?? "")
+        if hasFacetColumn {
+            values.append(facetValue(in: row.datum))
         }
         return values + columns.map { column in
             value(for: column.field, in: column.comparison == .previous ? row.previous : row.current)
@@ -247,9 +255,9 @@ struct TableChart : View {
                     }
                 }
             }
-            if resultContainer.isComparable && (resultContainer.isFaceted || resultContainer.isMultiFaceted) {
+            if hasFacetColumn {
                 TableColumn("Facet") { (row: Row) in
-                    Text(row.datum.facet ?? row.datum.facets?.joined(separator: ", ") ?? "")
+                    Text(facetValue(in: row.datum))
                 }
             }
             TableColumnForEach(columns, id: \.self) { column in
@@ -284,7 +292,7 @@ struct TableChart : View {
         .id(resultContainer.fieldNames)
         .id(resultContainer.isComparable)
         .id(resultContainer.isTimeseries || resultContainer.isEvents)
-        .id(resultContainer.isFaceted || resultContainer.isMultiFaceted)
+        .id(hasFacetColumn)
         .onChange(of: sortOrder) { oldValue, newValue in
             guard let old = oldValue.first, let new = newValue.first,
                   old.field == new.field,
@@ -300,8 +308,7 @@ struct TableChart : View {
         let chosen = sortedRows.filter { ids.contains($0.id) }
         guard !chosen.isEmpty else { return }
         let hasTimestamp = resultContainer.isTimeseries || resultContainer.isEvents
-        let hasFacet = resultContainer.isComparable
-            && (resultContainer.isFaceted || resultContainer.isMultiFaceted)
+        let hasFacet = hasFacetColumn
         let header = (hasTimestamp ? ["Timestamp"] : [])
             + (hasFacet ? ["Facet"] : [])
             + columns.map(\.title)
@@ -321,9 +328,8 @@ struct TableChart : View {
         } else {
             prefix = []
         }
-        if resultContainer.isComparable
-            && (resultContainer.isFaceted || resultContainer.isMultiFaceted) {
-            prefix.append(row.datum.facet ?? row.datum.facets?.joined(separator: ", ") ?? "")
+        if hasFacetColumn {
+            prefix.append(facetValue(in: row.datum))
         }
         return prefix + columns.map {
             value(for: $0.field, in: $0.comparison == .previous ? row.previous : row.current)

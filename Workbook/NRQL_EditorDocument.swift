@@ -82,6 +82,13 @@ struct NrqlCell: Identifiable {
         )
     }
 
+    mutating func setTitle(_ title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        configurationText = NrqlCellSource.updating(
+            "title", values: trimmed.isEmpty ? [] : [trimmed], in: configurationText
+        )
+    }
+
     mutating func addResultBinding(name: String, expression: String?) throws {
         guard kind == .nerdgraph else {
             throw NrqlConnection.ConfigurationError(message: "Result extraction is only available for Nerdgraph cells.")

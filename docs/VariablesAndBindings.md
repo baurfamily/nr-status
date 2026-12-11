@@ -40,6 +40,56 @@ Each entry has a Lua-identifier `name` and exactly one source:
 Empty/null YAML values become empty strings; use `value: "null"` for that text.
 Normal YAML quoting still applies to special characters and multiline strings.
 
+Document bindings can also declare a viewer control with `type`:
+
+```yaml
+bindings:
+  - name: window
+    value: 1 day ago
+    type: select
+    options:
+      - 1 day ago
+      - 3 days ago
+      - 1 week ago
+      - 1 month ago
+  - name: threshold
+    value: 0.5
+    type: slider
+    options:
+      min: 0
+      max: 1
+      step: 0.05
+  - name: include_user_info
+    value: true
+    type: boolean
+  - name: app_name
+    value: My production app
+    type: text
+  - name: item_count
+    value: 10
+    type: number
+```
+
+Supported types are `select`, `slider`, `boolean`, `text`, and `number`. Select
+uses a list of string options. Slider uses numeric `min`, `max`, and `step`
+options. Number and slider values are numeric in Lua, booleans are Lua booleans,
+and text remains text.
+
+For array input, use a text control and set `array: true`:
+
+```yaml
+bindings:
+  - name: app_names
+    value: "Checkout\nPayments"
+    type: text
+    options:
+      array: true
+```
+
+Newlines split array text into Lua string array elements. The workbook's
+Bindings inspector exposes these controls to viewers and updates the document
+configuration value.
+
 Bindings are installed in array order; expressions can read earlier `config`
 fields. Names must be unique; `accounts` and `api_key` are reserved.
 

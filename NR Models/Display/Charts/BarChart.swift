@@ -59,90 +59,90 @@ struct BarChart: View {
             return data.filter {
                 $0.facet == nil || selectedFacets.contains($0.facet!)
             }
+        }
+    }
 
-            var isHorizontal: Bool { config.bar.isHorizontal }
+    var isHorizontal: Bool { config.bar.isHorizontal }
 
-            var generalFacetLabel: String? {
-                if let facetNames = metadata.facets, let name = facetNames.first, !name.isEmpty {
-                    return name
+    var generalFacetLabel: String? {
+        if let facetNames = metadata.facets, let name = facetNames.first, !name.isEmpty {
+            return name
+        }
+        return resultContainer.isFaceted ? "Facet" : nil
+    }
+
+    var hoverItems: [HoverItem] {
+        var items: [HoverItem] = []
+        for datum in filteredData {
+            for field in selectedFields {
+                let value = datum.numberFields[field] ?? 0
+                let category: String?
+                if switchFieldsAndFacets {
+                    category = field
+                } else if resultContainer.isFaceted {
+                    category = datum.facet
+                } else if resultContainer.isMultiFaceted {
+                    category = datum.facets?.dropFirst().first
+                } else {
+                    category = datum.isTimeseries ? field : nil
                 }
-                return resultContainer.isFaceted ? "Facet" : nil
-            }
-
-            var hoverItems: [HoverItem] {
-                var items: [HoverItem] = []
-                for datum in filteredData {
-                    for field in selectedFields {
-                        let value = datum.numberFields[field] ?? 0
-                        let category: String?
-                        if switchFieldsAndFacets {
-                            category = field
-                        } else if resultContainer.isFaceted {
-                            category = datum.facet
-                        } else if resultContainer.isMultiFaceted {
-                            category = datum.facets?.dropFirst().first
-                        } else {
-                            category = datum.isTimeseries ? field : nil
-                        }
-                        if let category {
-                            items.append(HoverItem(
-                                id: "\(category)-\(field)-\(datum.id)",
-                                category: category,
-                                value: value,
-                                field: field
-                            ))
-                        }
-                    }
+                if let category {
+                    items.append(HoverItem(
+                        id: "\(category)-\(field)-\(datum.id)",
+                        category: category,
+                        value: value,
+                        field: field
+                    ))
                 }
-                return items
-            }
-
-            private func nearestHoverItem(at location: CGPoint, proxy: ChartProxy, size: CGSize) -> HoverItem? {
-                guard !hoverItems.isEmpty else { return nil }
-                var nearest: HoverItem?
-                var nearestDistance = CGFloat.greatestFiniteMagnitude
-
-                for item in hoverItems {
-                    let categoryPosition: CGPoint?
-                    if isHorizontal {
-                        if let y = proxy.position(forY: item.category) {
-                            categoryPosition = CGPoint(x: 0, y: y)
-                        } else {
-                            categoryPosition = nil
-                        }
-                    } else if let x = proxy.position(forX: item.category) {
-                        categoryPosition = CGPoint(x: x, y: 0)
-                    } else {
-                        categoryPosition = nil
-                    }
-                    guard let categoryPosition else { continue }
-
-                    let valuePosition: CGFloat?
-                    if isHorizontal {
-                        valuePosition = proxy.position(forX: item.value)
-                    } else {
-                        valuePosition = proxy.position(forY: item.value)
-                    }
-                    guard let valuePosition else { continue }
-
-                    let distance: CGFloat
-                    if isHorizontal {
-                        distance = hypot(location.x - valuePosition, location.y - categoryPosition.y)
-                    } else {
-                        distance = hypot(location.x - categoryPosition.x, location.y - valuePosition)
-                    }
-                    if distance < nearestDistance {
-                        nearest = item
-                        nearestDistance = distance
-                    }
-                }
-                return nearest
-            }
-
-            static func exactValue(_ value: Double) -> String {
-                value.formatted(.number)
             }
         }
+        return items
+    }
+
+    private func nearestHoverItem(at location: CGPoint, proxy: ChartProxy) -> HoverItem? {
+        guard !hoverItems.isEmpty else { return nil }
+        var nearest: HoverItem?
+        var nearestDistance = CGFloat.greatestFiniteMagnitude
+
+        for item in hoverItems {
+            let categoryPosition: CGPoint?
+            if isHorizontal {
+                if let y = proxy.position(forY: item.category) {
+                    categoryPosition = CGPoint(x: 0, y: y)
+                } else {
+                    categoryPosition = nil
+                }
+            } else if let x = proxy.position(forX: item.category) {
+                categoryPosition = CGPoint(x: x, y: 0)
+            } else {
+                categoryPosition = nil
+            }
+            guard let categoryPosition else { continue }
+
+            let valuePosition: CGFloat?
+            if isHorizontal {
+                valuePosition = proxy.position(forX: item.value)
+            } else {
+                valuePosition = proxy.position(forY: item.value)
+            }
+            guard let valuePosition else { continue }
+
+            let distance: CGFloat
+            if isHorizontal {
+                distance = hypot(location.x - valuePosition, location.y - categoryPosition.y)
+            } else {
+                distance = hypot(location.x - categoryPosition.x, location.y - valuePosition)
+            }
+            if distance < nearestDistance {
+                nearest = item
+                nearestDistance = distance
+            }
+        }
+        return nearest
+    }
+
+    static func exactValue(_ value: Double) -> String {
+        value.formatted(.number)
     }
 
     var categoryAxisValues: [String] {
@@ -307,8 +307,7 @@ struct BarChart: View {
                                 hoverLocation = location
                                 hoverItem = nearestHoverItem(
                                     at: location,
-                                    proxy: proxy,
-                                    size: geometry.size
+                                    proxy: proxy
                                 )
                             case .ended:
                                 hoverItem = nil

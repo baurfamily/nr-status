@@ -136,6 +136,7 @@ enum MarkdownParser {
 
 /// Renders Markdown text.
 struct MarkdownView: View {
+    @Environment(\.workbookTextSize) private var workbookTextSize
     let blocks: [MarkdownBlock]
 
     init(text: String) { blocks = MarkdownParser.blocks(text) }
@@ -155,29 +156,34 @@ struct MarkdownView: View {
         switch block {
         case .heading(let level, let text):
             Text(MarkdownParser.inline(text))
-                .font(level == 1 ? .title : level == 2 ? .title2 : level == 3 ? .title3 : .headline)
+                .font(.system(size: workbookTextSize * (level == 1 ? 2.0 : level == 2 ? 1.6 : level == 3 ? 1.35 : 1.15),
+                              weight: level <= 3 ? .semibold : .bold))
         case .paragraph(let text):
             Text(MarkdownParser.inline(text))
+                .font(.system(size: workbookTextSize))
         case .bullets(let items):
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     Text("•  ") + Text(MarkdownParser.inline(item))
                 }
             }
+            .font(.system(size: workbookTextSize))
         case .numbered(let items):
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     Text("\(index + 1).  ") + Text(MarkdownParser.inline(item))
                 }
             }
+            .font(.system(size: workbookTextSize))
         case .quote(let text):
             Text(MarkdownParser.inline(text))
+                .font(.system(size: workbookTextSize))
                 .foregroundStyle(.secondary)
                 .padding(.leading, 10)
                 .overlay(alignment: .leading) { Rectangle().fill(.secondary).frame(width: 3) }
         case .code(let text):
             Text(text)
-                .font(.system(.body, design: .monospaced))
+                .font(.system(size: workbookTextSize, design: .monospaced))
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))

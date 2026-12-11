@@ -88,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct NRQL_EditorApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.openWindow) var openWindow
+    @AppStorage(WorkbookTextSize.key) private var workbookTextSize = WorkbookTextSize.defaultSize
 
     var body: some Scene {
         // first, so File > New (Cmd-N) creates a saveable document
@@ -98,6 +99,7 @@ struct NRQL_EditorApp: App {
         }
         .defaultSize(width: 900, height: 1000)
         .defaultPosition(.top)
+        .environment(\.workbookTextSize, CGFloat(workbookTextSize))
 
         WindowGroup(id: "nrql-editor") { NrqlEditorWindow() }
             .defaultSize(width: 900, height: 1000)
@@ -112,6 +114,20 @@ struct NRQL_EditorApp: App {
         .defaultSize(width: 550, height: 400)
         WindowGroup(id: "query-builder") { QueryBuilderView() }
         .commands {
+            CommandGroup(after: .textEditing) {
+                Button("Increase Workbook Text Size") {
+                    workbookTextSize = WorkbookTextSize.increased(workbookTextSize)
+                }
+                .keyboardShortcut("+", modifiers: [.command])
+                Button("Decrease Workbook Text Size") {
+                    workbookTextSize = WorkbookTextSize.decreased(workbookTextSize)
+                }
+                .keyboardShortcut("-", modifiers: [.command])
+                Button("Reset Workbook Text Size") {
+                    workbookTextSize = WorkbookTextSize.defaultSize
+                }
+                .keyboardShortcut("0", modifiers: [.command])
+            }
             CommandMenu("Features") {
                 Button("Published Widgets") { openWindow(id: "published-widgets") }
                 Button(action: {

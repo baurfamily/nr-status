@@ -87,18 +87,18 @@ struct CellConfigurationTests {
         #expect(document.cells[0].isCollapsed)
         #expect(document.cells[0].isRunnable)
 
-        document.cells[0].isCollapsed = false
-        #expect(document.text == text + "\n")
+        document.cells[0].setCollapsed(false)
+        #expect(document.text.contains("collapsed: false"))
         #expect(document.cells[0].query.format?.hidesQuery == true)
-        #expect(NRQL_EditorDocument(text: document.text).cells[0].isCollapsed)
+        #expect(!NRQL_EditorDocument(text: document.text).cells[0].isCollapsed)
 
         document.cells[0].configurationText = "query: show"
         #expect(!document.cells[0].isCollapsed)
-        document.cells[0].isCollapsed = true
-        #expect(!NRQL_EditorDocument(text: document.text).cells[0].isCollapsed)
+        document.cells[0].setCollapsed(true)
+        #expect(NRQL_EditorDocument(text: document.text).cells[0].isCollapsed)
         document.cells[0].configurationText = "query: hide"
-        #expect(document.cells[0].isCollapsed)
-        document.cells[0].isCollapsed = false
+        #expect(NRQL_EditorDocument(text: document.text).cells[0].isCollapsed)
+        document.cells[0].setCollapsed(false)
         document.cells[0].configurationText = "query: hide\ntitle: Changed"
         #expect(!document.cells[0].isCollapsed)
         #expect(document.cells[0].editorText == code)
@@ -711,6 +711,38 @@ struct NerdgraphCellTests {
         #expect(JSONNode(key: "empty", value: .object([:])).displayValue(isExpanded: true) == "{}")
         #expect(JSONNode(key: "empty", value: .array([])).displayValue(isExpanded: true) == "[]")
         #expect(JSONNode(key: "name", value: .string("Checkout")).displayValue(isExpanded: true) == #""Checkout""#)
+    }
+
+    @Test func largeJSONNodesPageChildrenInsteadOfMaterializingAll() {
+        let values = (0..<10_000).map { JSONValue.number(Decimal($0)) }
+        let root = JSONNode(key: "$", value: .array(values))
+        #expect(root.childCount == 10_000)
+        #expect(root.children(limit: ResultPreparation.jsonChildPageSize).count == 100)
+    }
+
+    @Test func resultPreparationBoundsChartRowsAndFindsJSONPaths() async throws {
+        let container = try JSONDecoder().decode(NrdbResultContainer.self, from: Data("""
+            {"nrql":"SELECT count(*)","results":[
+              \((0..<12_000).map { #"{"count":\#($0)}"# }.joined(separator: ","))
+            ],"metadata":{"facets":null,"timeWindow":null}}
+            """.utf8))
+        let chart = try await ResultPreparation.prepare(.chart(container))
+        guard case .chart(let sample, let sourceCount) = chart else {
+            Issue.record("Expected chart preparation")
+            return
+        }
+        #expect(sourceCount == 12_000)
+        #expect(sample.data.count == ResultPreparation.chartPointLimit)
+        #expect(sample.data.first?.numberFields["count"] == 0)
+        #expect(sample.data.last?.numberFields["count"] == 11_999)
+
+        let matches = try await Task.detached {
+            try ResultPreparation.search(
+                .object(["items": .array([.object(["name": .string("Checkout")])])]),
+                text: "Checkout"
+            )
+        }.value
+        #expect(matches.map(\.displayPath) == ["$.items[1].name"])
     }
 
     @Test func graphQLCommentsAreNotConfiguration() throws {
@@ -1390,7 +1422,7 @@ struct NrqlClearResultsTests {
     }
 
     @Test func clearCancelsQueuedRunsAcrossDocumentCopiesAndAllowsRerunning() async {
-        let document = NRQL_EditorDocument(text: "```lua\nreturn { rows = { { count = 1 } } }\n```\n\n```lua\nreturn { rows = { { count = 2 } } }\n```")
+        var document = NRQL_EditorDocument(text: "```lua\nreturn { rows = { { count = 1 } } }\n```\n\n```lua\nreturn { rows = { { count = 2 } } }\n```")
         let run = document.runAllQueries()
         let copy = document
         copy.clearResults()

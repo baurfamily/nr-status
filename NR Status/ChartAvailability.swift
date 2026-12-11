@@ -52,7 +52,7 @@ struct ChartAvailability {
     }
 
     var availableModes: [QuickDisplayMode] {
-        availableTypes.map(QuickDisplayMode.chart) + [.json, .hidden]
+        availableTypes.map(QuickDisplayMode.chart) + [.json]
     }
 
     init(result: NrqlQuery, kind: NrqlCellKind) {

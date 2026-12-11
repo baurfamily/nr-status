@@ -106,7 +106,7 @@ struct SQLRuntimeTests {
         #expect(availability.availableTypes == [.table])
         #expect(availability.explanation(for: .line)?.contains("numeric") == true)
         #expect(availability.availableModes.contains(.json))
-        #expect(availability.availableModes.contains(.hidden))
+        #expect(!availability.availableModes.contains(.hidden))
     }
 
     @Test @MainActor func rawNRQLEventsOnlyOfferTable() throws {

@@ -26,6 +26,8 @@ struct ChartFormat: Equatable, Hashable {
     var heightInLines: Int?
     var hidesChart = false
     var hidesQuery = false
+    var hasCollapsedOverride = false
+    var isCollapsed = false
     var showsJSON = false
     var showsBindings = false
     var showsConsole = false
@@ -79,6 +81,9 @@ struct ChartFormat: Equatable, Hashable {
                 format.type = ChartType(rawValue: value)
             case "query":
                 format.hidesQuery = value == "hide"
+            case "collapsed":
+                format.isCollapsed = value == "true"
+                format.hasCollapsedOverride = true
             case "height":
                 format.heightInLines = Int(value).flatMap { $0 > 0 ? $0 : nil }
             case "attributes":

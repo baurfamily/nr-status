@@ -58,7 +58,10 @@ struct NrqlCell: Identifiable {
     }
 
     func storedText(forEditorText value: String) -> String {
-        NrqlCellSource(configuration: NrqlCellSource(stored: text).configuration, code: kind.wrap(value)).storedText
+        NrqlCellSource(
+            configuration: NrqlCellSource(stored: text).configuration,
+            code: kind.wrap(value)
+        ).storedText
     }
 
     mutating func removeConfiguration() {
@@ -68,6 +71,14 @@ struct NrqlCell: Identifiable {
     mutating func setChartHeight(_ lines: Int?) {
         configurationText = NrqlCellSource.updating(
             "height", values: lines.map { [String(max(1, $0))] } ?? [], in: configurationText
+        )
+    }
+
+    mutating func setCollapsed(_ collapsed: Bool) {
+        isCollapsed = collapsed
+        guard kind != .markdown, kind != .config else { return }
+        configurationText = NrqlCellSource.updating(
+            "collapsed", values: [collapsed ? "true" : "false"], in: configurationText
         )
     }
 
@@ -106,11 +117,15 @@ struct NrqlCell: Identifiable {
 
     init(text: String, kind: NrqlCellKind? = nil, focusOnAppear: Bool = false) {
         let kind = kind ?? NrqlCellKind.detect(in: text)
-        self.text = text
         self.kind = kind
         self.focusOnAppear = focusOnAppear
         self.query = NrqlQuery(from: text, kind: kind)
-        self.isCollapsed = !focusOnAppear && (kind == .config || self.query.format?.hidesQuery == true)
+        self.text = text
+        self.isCollapsed = !focusOnAppear && (
+            self.query.format?.hasCollapsedOverride == true
+                ? self.query.format?.isCollapsed == true
+                : kind == .config || self.query.format?.hidesQuery == true
+        )
     }
 
     /// Changes the kind of cell, keeping what's in the editor.
@@ -400,7 +415,7 @@ struct NRQL_EditorDocument: FileDocument {
 
     /// Runs every query, each after the ones it reads.
     @discardableResult
-    @MainActor func runAllQueries() -> Task<Void, Never> {
+    @MainActor mutating func runAllQueries() -> Task<Void, Never> {
         let all = cells
         let roots = all.filter { $0.isRunnable && !$0.query.isRunning }
         return run(NrqlDependencies.plan(for: roots, in: all, includeFinished: true), in: all)
@@ -412,13 +427,13 @@ struct NRQL_EditorDocument: FileDocument {
         for cell in cells { cell.query.clearResults() }
     }
 
-    @MainActor func runFocusedQuery() {
+    @MainActor mutating func runFocusedQuery() {
         guard let id = focusedCellId else { return }
         runCell(id)
     }
 
     /// Runs a cell, first refreshing any missing or stale results it reads.
-    @MainActor func runCell(_ id: NrqlCell.ID) {
+    @MainActor mutating func runCell(_ id: NrqlCell.ID) {
         guard let cell = cells.first(where: { $0.id == id }), cell.isRunnable else { return }
         do {
             let stale = try staleCellIds(profiles: NerdgraphProfiles.shared.load())
@@ -478,11 +493,29 @@ struct NRQL_EditorDocument: FileDocument {
     }
 
     @discardableResult
-    @MainActor private func run(_ order: [NrqlCell], in all: [NrqlCell]) -> Task<Void, Never> {
+    @MainActor mutating private func run(_ order: [NrqlCell], in all: [NrqlCell]) -> Task<Void, Never> {
         let connection = connection
         let execution = execution
         let workingDirectory = execution.workingDirectory
         let sourceURL = execution.sourceURL
+        #if !WORKBOOK_WIDGET
+        let exportPlans = ResultExporter.plans(for: order, workbook: sourceURL)
+        for plan in exportPlans {
+            guard let index = cells.firstIndex(where: { $0.id == plan.cellID }) else { continue }
+            do {
+                let updated = try ResultExporter.updating(
+                    plan.configuration, in: cells[index].configurationText
+                )
+                if updated != cells[index].configurationText {
+                    cells[index].configurationText = updated
+                }
+            } catch {
+                cells[index].query.setResultExportStatus(
+                    path: plan.configuration.path, writtenAt: nil, error: error.localizedDescription
+                )
+            }
+        }
+        #endif
         let id = UUID()
         let task = Task {
             defer { execution.tasks[id] = nil }
@@ -494,21 +527,26 @@ struct NRQL_EditorDocument: FileDocument {
                         results: Self.priorResults(in: all), defaults: defaults,
                         workingDirectory: workingDirectory
                     )
-                    guard cell.query.hasResult, let sourceURL else { continue }
-                    let runnable = all.filter(\.isRunnable)
-                    guard let ordinal = runnable.firstIndex(where: { $0.id == cell.id })
-                            .map({ $0 + 1 }),
-                          let entry = WorkbookResultCache.snapshot(for: cell, ordinal: ordinal)
-                    else { continue }
-                    let cacheError = await Task.detached {
-                        do {
-                            try WorkbookResultCache.store(entry, workbook: sourceURL)
-                            return nil as String?
-                        } catch {
-                            return error.localizedDescription
-                        }
-                    }.value
-                    cell.query.setCacheError(cacheError)
+                    guard cell.query.hasResult else { continue }
+                    if let sourceURL,
+                       let ordinal = all.filter(\.isRunnable).firstIndex(where: { $0.id == cell.id })
+                        .map({ $0 + 1 }),
+                       let entry = WorkbookResultCache.snapshot(for: cell, ordinal: ordinal) {
+                        let cacheError = await Task.detached {
+                            do {
+                                try WorkbookResultCache.store(entry, workbook: sourceURL)
+                                return nil as String?
+                            } catch {
+                                return error.localizedDescription
+                            }
+                        }.value
+                        cell.query.setCacheError(cacheError)
+                    }
+                    #if !WORKBOOK_WIDGET
+                    if let plan = exportPlans.first(where: { $0.cellID == cell.id }) {
+                        await ResultExporter.export(plan, query: cell.query)
+                    }
+                    #endif
                 } catch {
                     guard !Task.isCancelled else { return }
                     cell.query.setState(.failed(error.localizedDescription))

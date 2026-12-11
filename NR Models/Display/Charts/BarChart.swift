@@ -38,6 +38,29 @@ struct BarChart: View {
         }
     }
 
+    var categoryAxisValues: [String] {
+        guard !resultContainer.isTimeseries else { return [] }
+        var seen = Set<String>()
+        let values: [String]
+        if switchFieldsAndFacets {
+            values = selectedFields
+        } else if resultContainer.isFaceted {
+            values = filteredData.compactMap(\.facet)
+        } else if resultContainer.isMultiFaceted {
+            values = filteredData.compactMap { $0.facets?.dropFirst().first }
+        } else {
+            return []
+        }
+        return values.filter { seen.insert($0).inserted }
+    }
+
+    static func wrappedAxisLabel(_ value: String) -> String {
+        value.reduce(into: "") { result, character in
+            result.append(character)
+            if "/\\_-.".contains(character) { result.append("\u{200B}") }
+        }
+    }
+
     var effectiveLegendVisibility: Visibility {
         guard legendVisibility == .automatic, categoryAxisVisible, !switchFieldsAndFacets else {
             return legendVisibility
@@ -78,7 +101,7 @@ struct BarChart: View {
         }
     }
     
-    var body: some View {
+    private var chart: some View {
         Chart(filteredData) { datum in
             if datum.isTimeseries {
                 ForEach(selectedFields, id: \.self) { fieldName in
@@ -126,6 +149,29 @@ struct BarChart: View {
             }
         }
         .chartLegend(effectiveLegendVisibility)
+    }
+
+    var body: some View {
+        if categoryAxisValues.isEmpty {
+            chart
+        } else {
+            chart
+                .chartXAxis {
+                    AxisMarks(values: categoryAxisValues) { value in
+                        AxisGridLine()
+                        AxisTick()
+                        AxisValueLabel {
+                            if let label = value.as(String.self) {
+                                Text(Self.wrappedAxisLabel(label))
+                                    .font(.caption2)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(3)
+                                    .frame(width: 96)
+                            }
+                        }
+                    }
+                }
+        }
     }
 }
 

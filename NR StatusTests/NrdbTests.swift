@@ -29,6 +29,11 @@ struct NrdbTests {
         #expect(BarChart(config: config, legendVisibility: .hidden).effectiveLegendVisibility == .hidden)
     }
 
+    @Test func barCategoryLabelsIncludeWrapOpportunities() {
+        #expect(BarChart.wrappedAxisLabel("Controller/Migrate_entities") ==
+            "Controller/\u{200B}Migrate_\u{200B}entities")
+    }
+
     @Test(arguments: [
         #"[{"beginTimeSeconds":100,"endTimeSeconds":160,"facet":"API","count":10}]"#,
         #"[{"facet":["API","200"],"count":10},{"facet":["Web","200"],"count":20}]"#
@@ -246,6 +251,62 @@ struct NrdbTests {
         #expect(TableValueFormatter.epochDate(1_700_000_000_000_000_000_000) == nil)
         #expect(TableValueFormatter.numberDisplay(481016576) == "481016576")
         #expect(TableValueFormatter.numberDisplay(1.25) == "1.25")
+    }
+
+    @Test func resultExportConfigurationRoundTripsAndUsesRelativePaths() throws {
+        let workbook = URL(fileURLWithPath: "/tmp/workbook/Queries.nrmd")
+        let destination = URL(fileURLWithPath: "/tmp/workbook/reports/results.csv")
+        #expect(ResultExporter.storedPath(destination, workbook: workbook) == "reports/results.csv")
+        #expect(ResultExporter.storedPath(
+            URL(fileURLWithPath: "/tmp/elsewhere/results.csv"), workbook: workbook
+        ) == "/tmp/elsewhere/results.csv")
+
+        let configuration = ResultExporter.Configuration(
+            format: .csv, path: "reports/results.csv", update: true
+        )
+        let text = try ResultExporter.updating(configuration, in: "title: Example")
+        #expect(try ResultExporter.configuration(in: text) == configuration)
+        #expect(try ResultExporter.updating(nil, in: text) == "title: Example")
+        #expect(configuration.destination(for: workbook) == destination)
+    }
+
+    @MainActor @Test func resultExportFormatsNRQLTablesAndLuaConsole() throws {
+        let container = try container(results: """
+            [{"beginTimeSeconds":1700000000,"endTimeSeconds":1700000060,"facet":"API","count":1.0,"label":"a,b"}]
+            """)
+        let query = NrqlQuery(from: "```nrql\nSELECT 1\n```")
+        query.setState(.loaded(container))
+        let csv = try #require(String(data: ResultExporter.data(for: query, format: .csv), encoding: .utf8))
+        #expect(csv.contains("Timestamp,Facet"))
+        #expect(csv.contains("API,1,\"a,b\""))
+        #expect(csv.contains("1700000000000") == false)
+
+        let lua = NrqlQuery(from: "```cell_config\nchart: console\n```\n```lua\nprint('done')\n```")
+        lua.setState(.consoleLoaded, printedOutput: ["first", "second"])
+        #expect(
+            String(data: try ResultExporter.data(for: lua, format: .txt), encoding: .utf8)
+                == "first\nsecond"
+        )
+        let json = try JSONDecoder().decode(
+            JSONValue.self, from: ResultExporter.data(for: query, format: .json)
+        )
+        #expect(json["nrql"] != nil)
+        #expect(json["rows"] != nil)
+    }
+
+    @MainActor @Test func resultExportOffersChartAndDataFormats() throws {
+        let query = NrqlQuery(from: "```cell_config\nchart: line\n```\n```nrql\nSELECT count(*) TIMESERIES\n```")
+        query.setState(.loaded(try container(results: """
+            [
+              {"beginTimeSeconds":1700000000,"endTimeSeconds":1700000060,"count":2},
+              {"beginTimeSeconds":1700000060,"endTimeSeconds":1700000120,"count":3}
+            ]
+            """)))
+        #expect(ResultExporter.formats(for: query) == [.png, .pdf, .csv, .tsv, .json])
+        let png = try ResultExporter.data(for: query, format: .png)
+        let pdf = try ResultExporter.data(for: query, format: .pdf)
+        #expect(png.starts(with: Data([0x89, 0x50, 0x4E, 0x47])))
+        #expect(String(data: pdf.prefix(5), encoding: .ascii) == "%PDF-")
     }
 
     @Test func tableCopyEscapesTSVAndCSV() {

@@ -76,7 +76,7 @@ The editor shows the operation and its JSON variables with results beside it.
   Selecting the JSON root sets `var` instead, if it is not already set.
 - In the configuration sidebar, **Settings** names the **Whole response variable**;
   the **Bindings** tab edits the expression/value binding rows.
-- In the cell's configuration, choose **Display > Bindings** to inspect
+- In the cell's configuration, choose **Chart display > Bindings** to inspect
   extraction expressions and values; choose **JSON** for the complete response.
 - Use the **Nerdgraph Documentation** question-mark button for the live schema
   browser. It follows the cursor, supports search, and can insert fields.

@@ -160,6 +160,37 @@ struct DocumentView: View {
                         connectionSource: { document.connection },
                         onRun: { document.runCell(cell.id) },
                         onAssist: { aiTarget = AIAssist.Target(cellID: cell.id, originalText: cell.query.text) },
+                        onSaveResult: {
+                            Task { @MainActor in
+                                do {
+                                    let existing = try ResultExporter.configuration(in: cell.configurationText)
+                                    guard let result = try await ResultExporter.saveAs(
+                                        query: cell.query, workbook: sourceURL,
+                                        recurring: existing?.update == true
+                                    ) else { return }
+                                    cell.configurationText = try ResultExporter.updating(
+                                        result.recurringConfiguration, in: cell.configurationText
+                                    )
+                                } catch {
+                                    configurationError = error.localizedDescription
+                                }
+                            }
+                        },
+                        onDisableResultExport: {
+                            do {
+                                cell.configurationText = try ResultExporter.updating(
+                                    nil, in: cell.configurationText
+                                )
+                            } catch {
+                                configurationError = error.localizedDescription
+                            }
+                        },
+                        onRevealResultExport: {
+                            guard let configuration = try? ResultExporter.configuration(
+                                in: cell.configurationText
+                            ) else { return }
+                            ResultExporter.reveal(configuration: configuration, workbook: sourceURL)
+                        },
                         pendingTitles: document.pendingDependencies(for: cell.id, stale: stale).map(\.query.title),
                         canPerform: { document.canPerform($0, on: cell.id) },
                         onAction: { document.perform($0, on: cell.id) },
@@ -404,6 +435,9 @@ struct CellView: View {
     let connectionSource: () -> Result<NrqlConnection, Error>
     let onRun: () -> Void
     let onAssist: () -> Void
+    let onSaveResult: () -> Void
+    let onDisableResultExport: () -> Void
+    let onRevealResultExport: () -> Void
     let pendingTitles: [String]
     let canPerform: (NRQL_EditorDocument.CellAction) -> Bool
     let onAction: (NRQL_EditorDocument.CellAction) -> Void
@@ -433,6 +467,8 @@ struct CellView: View {
     @State private var showsSentQuery = false
     @State private var showsWarnings = false
     @State private var showsChartHelp = false
+    @State private var showsCacheStatus = false
+    @State private var previousExplicitDisplayMode: String?
     // what the editor shows while typing; copied into the document after a pause so each
     // keystroke doesn't refresh the editor (which would break its undo coalescing)
     @State private var draft: String?
@@ -458,6 +494,9 @@ struct CellView: View {
         }
         if let cacheError = cell.query.cacheError {
             messages.append("Result cache could not be updated: \(cacheError)")
+        }
+        if let exportError = cell.query.resultExportError {
+            messages.append("Result export: \(exportError)")
         }
         return messages
     }
@@ -511,6 +550,9 @@ struct CellView: View {
         .onChange(of: cell.isCollapsed) {
             if cell.kind == .config && cell.isCollapsed { showsChartSettings = false }
         }
+        .onChange(of: explicitDisplayMode) { oldValue, _ in
+            previousExplicitDisplayMode = oldValue
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 8)
                 .stroke(
@@ -537,7 +579,7 @@ struct CellView: View {
                             CellResultView(query: cell.query, onAddBinding: {
                                 bindingNode = $0
                                 showsChartSettings = true
-                            })
+                            }, onCancelPreparation: restorePreviousDisplayMode)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -660,6 +702,20 @@ struct CellView: View {
         cell.query.text = cell.storedText(forEditorText: source.editorText)
         position = .init(selections: [NSRange(location: selection.location + name.utf16.count, length: 0)], verticalScrollPosition: position.verticalScrollPosition)
         cell.focusOnAppear = true
+        onFocus()
+    }
+
+    private var explicitDisplayMode: String? {
+        let value = NrqlCellSource.value("chart", in: cell.configurationText)
+        return value.isEmpty ? nil : value
+    }
+
+    private func restorePreviousDisplayMode() {
+        cell.configurationText = NrqlCellSource.updating(
+            "chart", values: previousExplicitDisplayMode.map { [$0] } ?? [],
+            in: cell.configurationText
+        )
+        cell.query.text = cell.text
         onFocus()
     }
 
@@ -815,110 +871,217 @@ struct CellView: View {
             ? (cell.isCollapsed ? "Show config" : "Hide config")
             : (cell.isCollapsed ? "Show query" : "Hide query")
         return Button(title, systemImage: cell.isCollapsed ? "chevron.right" : "chevron.down") {
-            cell.isCollapsed.toggle()
+            cell.setCollapsed(!cell.isCollapsed)
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
     }
 
     private var codeHeader: some View {
-        ZStack {
+        GeometryReader { proxy in
             HStack(spacing: 8) {
-                collapseButton
-
-                Text(cell.query.title)
-                    .font(.headline)
-                if cell.query.resultIsCached, let loadedAt = cell.query.loadedAt {
-                    Label(
-                        "Cached\(cell.query.resultCacheIsStale ? " · Out of date" : "") "
-                            + loadedAt.formatted(date: .omitted, time: .shortened),
-                        systemImage: "externaldrive"
-                    )
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .help("Showing the last cached result. Run the cell to refresh it.")
-                }
-                publicationBadge
+                headerIdentity
                 Spacer(minLength: 8)
-
-                if let sent = cell.kind == .nerdgraph ? cell.query.executedVariables : cell.query.executedNrql {
-                    Button(cell.kind == .nerdgraph ? "Variables Sent" : "Query Sent", systemImage: "text.alignleft") {
-                        showsSentQuery.toggle()
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help(cell.kind == .nerdgraph ? "Show the interpolated variables that were sent" : "Show the query that was sent")
-                    .popover(isPresented: $showsSentQuery) {
-                        Text(sent)
-                            .font(.system(.body, design: .monospaced))
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(width: 480, alignment: .leading)
-                            .padding()
-                    }
+                if cell.query.hasChartResult && !showsChartSettings && proxy.size.width >= expandedSelectorMinimumWidth {
+                    chartSelector(compact: false)
+                } else if cell.query.hasChartResult && !showsChartSettings {
+                    chartSelector(compact: true)
                 }
+                Spacer(minLength: 8)
+                headerActions
+            }
+        }
+        .frame(height: 28)
+    }
 
-                aiAssistButton
-                configurationButton
-                if cell.kind == .nerdgraph {
-                    Button("Nerdgraph Documentation", systemImage: "questionmark.circle") {
-                        onFocus()
-                        followGraphqlDocumentation()
-                        openWindow(id: "graphql-documentation")
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help("Open Nerdgraph documentation for the current query position")
-                }
+    private var expandedSelectorMinimumWidth: CGFloat {
+        let modeCount = ChartAvailability(result: cell.query, kind: cell.kind).availableModes.count
+        let selectorWidth = CGFloat(modeCount) * 32 + 36
+        let identityWidth: CGFloat = 280
+        let actionWidth: CGFloat = cell.kind == .nerdgraph ? 250 : 220
+        return identityWidth + selectorWidth + actionWidth
+    }
 
-                if !warnings.isEmpty {
-                    Button("Warnings", systemImage: "exclamationmark.triangle.fill") {
-                        showsWarnings.toggle()
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.yellow)
-                    .help(warnings.joined(separator: "\n"))
-                    .popover(isPresented: $showsWarnings) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(warnings, id: \.self) { Text($0) }
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(width: 320, alignment: .leading)
-                        .padding()
-                    }
-                }
+    private var headerIdentity: some View {
+        HStack(spacing: 8) {
+            collapseButton
+            Text(cell.query.title)
+                .font(.headline)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(-1)
+            outputStatusButton
+            publicationBadge
+        }
+        .frame(maxWidth: 280, alignment: .leading)
+    }
 
-                Button("Run", systemImage: "play.fill") {
-                    onFocus()
-                    onRun()
+    private var headerActions: some View {
+        HStack(spacing: 8) {
+            if let sent = cell.kind == .nerdgraph ? cell.query.executedVariables : cell.query.executedNrql {
+                Button(cell.kind == .nerdgraph ? "Variables Sent" : "Query Sent", systemImage: "text.alignleft") {
+                    showsSentQuery.toggle()
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
-                .disabled(!cell.isRunnable || cell.query.isRunning)
-
-                actionsMenu
+                .help(cell.kind == .nerdgraph ? "Show the interpolated variables that were sent" : "Show the query that was sent")
+                .popover(isPresented: $showsSentQuery) {
+                    Text(sent)
+                        .font(.system(.body, design: .monospaced))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 480, alignment: .leading)
+                        .padding()
+                }
             }
-            if cell.query.hasChartResult {
-                chartSelector
+
+            aiAssistButton
+            configurationButton
+            if cell.kind == .nerdgraph {
+                Button("Nerdgraph Documentation", systemImage: "questionmark.circle") {
+                    onFocus()
+                    followGraphqlDocumentation()
+                    openWindow(id: "graphql-documentation")
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .help("Open Nerdgraph documentation for the current query position")
+            }
+
+            if !warnings.isEmpty {
+                Button("Warnings", systemImage: "exclamationmark.triangle.fill") {
+                    showsWarnings.toggle()
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .foregroundStyle(.yellow)
+                .help(warnings.joined(separator: "\n"))
+                .popover(isPresented: $showsWarnings) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(warnings, id: \.self) { Text($0) }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 320, alignment: .leading)
+                    .padding()
+                }
+            }
+
+            Button("Run", systemImage: "play.fill") {
+                onFocus()
+                onRun()
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .disabled(!cell.isRunnable || cell.query.isRunning)
+
+            actionsMenu
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder private var outputStatusButton: some View {
+        let export = try? ResultExporter.configuration(in: cell.configurationText)
+        if cell.query.resultIsCached || export != nil || cell.query.resultExportError != nil {
+            Button("Cached result and saved output", systemImage: "externaldrive") {
+                showsCacheStatus.toggle()
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .onHover { if $0 { showsCacheStatus = true } }
+            .popover(isPresented: $showsCacheStatus) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if cell.query.resultIsCached, let loadedAt = cell.query.loadedAt {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(loadedAt, format: .relative(presentation: .named))
+                            Text(loadedAt.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(cell.query.resultCacheIsStale
+                                 ? "Out of date. Run the cell to refresh it."
+                                 : "Restored from the local workbook cache.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if let export {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(export.format.rawValue.uppercased()) result export")
+                            Text(export.path)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if let exportedAt = cell.query.resultExportedAt {
+                                Text("Saved \(exportedAt.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if export.update, cell.query.resultExportError != nil {
+                                Text("Needs authorization or could not be updated.")
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                            }
+                            VStack(alignment: .leading, spacing: 6) {
+                                Button("Save Again", action: onSaveResult)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Button("Reveal in Finder", action: onRevealResultExport)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                if export.update {
+                                    Button("Disable recurring save", action: onDisableResultExport)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    } else if cell.query.resultExportError != nil {
+                        Text("The last result export did not complete.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+                .padding()
+                .frame(width: 320, alignment: .leading)
             }
         }
     }
 
-    @ViewBuilder private var chartSelector: some View {
+    @ViewBuilder private func chartSelector(compact: Bool) -> some View {
         let availability = ChartAvailability(result: cell.query, kind: cell.kind)
         let available = availability.availableModes
         let configured = NrqlCellSource.value("chart", in: cell.configurationText).lowercased()
-        let selected = available.first(where: { $0.id == configured })
-            ?? (cell.kind == .sql
-                ? .chart(.table)
-                : availability.availableTypes.first.map(QuickDisplayMode.chart) ?? .chart(.table))
+        let selected: QuickDisplayMode? = configured == "none"
+            ? nil
+            : available.first(where: { $0.id == configured })
+                ?? (cell.kind == .sql
+                    ? .chart(.table)
+                    : availability.availableTypes.first.map(QuickDisplayMode.chart) ?? .chart(.table))
         HStack(spacing: 4) {
-            ViewThatFits(in: .horizontal) {
+            if compact {
+                Menu {
+                    ForEach(available) { mode in
+                        Button {
+                            selectDisplay(mode, currentlySelected: mode == selected)
+                        } label: {
+                            if mode == selected {
+                                Label(mode.title, systemImage: "checkmark")
+                            } else {
+                                Text(mode.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Label(
+                        selected?.title ?? "Display hidden",
+                        systemImage: selected?.systemImage ?? "eye.slash"
+                    )
+                    .labelStyle(.iconOnly)
+                }
+                .menuStyle(.borderlessButton)
+                .accessibilityLabel("Chart display: \(selected?.title ?? "Hidden")")
+            } else {
                 HStack(spacing: 2) {
                     ForEach(available) { mode in
                         Button {
-                            selectDisplay(mode)
+                            selectDisplay(mode, currentlySelected: mode == selected)
                         } label: {
                             Image(systemName: mode.systemImage)
                         }
@@ -938,26 +1101,7 @@ struct CellView: View {
                 }
                 .padding(2)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
-
-                Menu {
-                    ForEach(available) { mode in
-                        Button {
-                            selectDisplay(mode)
-                        } label: {
-                            if mode == selected {
-                                Label(mode.title, systemImage: "checkmark")
-                            } else {
-                                Text(mode.title)
-                            }
-                        }
-                    }
-                } label: {
-                    Label(selected.title, systemImage: selected.systemImage)
-                        .labelStyle(.iconOnly)
-                }
-                .menuStyle(.borderlessButton)
             }
-            .fixedSize()
             Button("Chart availability", systemImage: "questionmark.circle") {
                 showsChartHelp.toggle()
             }
@@ -971,13 +1115,13 @@ struct CellView: View {
         .fixedSize()
     }
 
-    private func selectDisplay(_ mode: QuickDisplayMode) {
+    private func selectDisplay(_ mode: QuickDisplayMode, currentlySelected: Bool = false) {
         if let draft {
             cell.editorText = draft
             self.draft = nil
         }
         cell.configurationText = NrqlCellSource.updating(
-            "chart", values: [mode.id], in: cell.configurationText
+            "chart", values: [currentlySelected ? "none" : mode.id], in: cell.configurationText
         )
         cell.query.text = cell.text
         onFocus()
@@ -1017,6 +1161,11 @@ struct CellView: View {
 
     private var actionsMenu: some View {
         Menu("Cell Actions", systemImage: "ellipsis") {
+            if !ResultExporter.formats(for: cell.query).isEmpty {
+                Button("Save Result As…", systemImage: "square.and.arrow.down") {
+                    onSaveResult()
+                }
+            }
             if cell.kind == .config {
                 Button("Publish All Widgets...", action: onPublishAll)
                     .disabled(!canPublishAll)
@@ -1080,8 +1229,15 @@ struct CellResultView: View {
     let query: NrqlQuery
     var onHeightChange: ((Int?) -> Void)?
     var onAddBinding: ((JSONNode) -> Void)?
+    var onCancelPreparation: (() -> Void)?
     @State private var chartHeight: CGFloat = 300
     @State private var previewHeightInLines: Int?
+    @State private var preparedResult: PreparedResult?
+    @State private var preparationError: String?
+    @State private var showPreparationPrompt = false
+    @State private var preparationStartedAt: Date?
+    @State private var preparedForID: String?
+    @State private var preparationRetry = 0
 
     private var displayedFormat: ChartFormat {
         var format = query.format ?? ChartFormat()
@@ -1115,15 +1271,147 @@ struct CellResultView: View {
             ConsoleOutputView(lines: output)
                 .padding(8)
                 .background(.quaternary.opacity(0.5))
-        } else if let json = query.displayedJSON {
-            switch json {
-            case .success(let value):
-                JSONResultView(value: value, onAddBinding: onAddBinding)
-            case .failure(let error):
-                Text(error.localizedDescription).foregroundStyle(.red).textSelection(.enabled)
-            }
+        } else if let input = preparationInput {
+            preparedContent(input)
+                .task(id: "\(preparationID)|\(preparationRetry)") {
+                    await prepare(input, id: preparationID)
+                }
         } else {
             resultContent
+        }
+    }
+
+    private var preparationID: String {
+        [
+            String(describing: query.loadedAt?.timeIntervalSinceReferenceDate),
+            String(describing: query.format?.type),
+            String(query.format?.showsJSON == true),
+            String(query.format?.hidesChart == true),
+        ].joined(separator: "|")
+    }
+
+    private var preparationInput: ResultPreparationInput? {
+        if let json = query.jsonResult {
+            return query.format?.hidesChart == true && query.failedBindingResponse == nil
+                ? nil : .json(json)
+        }
+        if query.format?.showsJSON == true {
+            switch query.state {
+            case .loaded(let container): return .tabularJSON(container)
+            case .sqlLoaded(let result): return .sqlJSON(result)
+            default: return nil
+            }
+        }
+        switch query.state {
+        case .loaded(let container):
+            return query.format?.hidesChart == true ? nil : .chart(container)
+        case .sqlLoaded(let result):
+            guard query.format?.type != nil, query.format?.type != .table,
+                  query.format?.hidesChart != true else { return nil }
+            return .sqlChart(result)
+        default:
+            return nil
+        }
+    }
+
+    @ViewBuilder private func preparedContent(_ input: ResultPreparationInput) -> some View {
+        if let error = preparationError {
+            VStack(spacing: 8) {
+                Text(error).foregroundStyle(.red)
+                HStack {
+                    Button("Try again") { preparationRetry += 1 }
+                    Button("Return to previous mode") { onCancelPreparation?() }
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 100)
+        } else if preparedForID == preparationID, let preparedResult {
+            switch preparedResult {
+            case .json(let value, let nodeCount):
+                VStack(alignment: .leading, spacing: 4) {
+                    if nodeCount > 10_000 {
+                        Text("\(nodeCount.formatted()) JSON nodes; containers open in pages.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    JSONResultView(value: value, onAddBinding: onAddBinding)
+                        .id(preparationID)
+                }
+            case .chart(let container, let sourceCount):
+                VStack(spacing: 4) {
+                    if container.data.count < sourceCount {
+                        Text("Showing \(container.data.count.formatted()) of \(sourceCount.formatted()) source rows")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    ConfigurableChartView(resultsContainer: container, format: displayedFormat)
+                        .withoutConfiguration()
+                        .documentSized()
+                        .id("\(preparationID)|\(String(describing: displayedFormat))")
+                        .frame(maxWidth: .infinity)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chartHeight = $0 }
+                    if onHeightChange != nil { resizeHandle }
+                }
+            }
+        } else {
+            preparationProgress
+        }
+    }
+
+    @ViewBuilder private var preparationProgress: some View {
+        VStack(spacing: 8) {
+            ProgressView()
+            if let preparationStartedAt {
+                TimelineView(.periodic(from: preparationStartedAt, by: 1)) { context in
+                    Text("\(max(0, Int(context.date.timeIntervalSince(preparationStartedAt))))s preparing")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if showPreparationPrompt {
+                Text("This display is taking a while to prepare.")
+                    .font(.callout)
+                HStack {
+                    Button("Keep waiting") { showPreparationPrompt = false }
+                    Button("Cancel") { onCancelPreparation?() }
+                        .buttonStyle(.borderedProminent)
+                }
+            } else if onCancelPreparation != nil, preparationStartedAt != nil {
+                Button("Cancel") { onCancelPreparation?() }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 100)
+    }
+
+    @MainActor private func prepare(_ input: ResultPreparationInput, id: String) async {
+        preparedResult = nil
+        preparedForID = nil
+        preparationError = nil
+        showPreparationPrompt = false
+        preparationStartedAt = Date()
+        let prompt = Task {
+            try await Task.sleep(for: ResultPreparation.promptDelay)
+            guard !Task.isCancelled else { return }
+            showPreparationPrompt = true
+        }
+        defer { prompt.cancel() }
+        do {
+            let worker = Task.detached {
+                try await ResultPreparation.prepare(input)
+            }
+            let prepared = try await withTaskCancellationHandler {
+                try await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard id == preparationID, !Task.isCancelled else { return }
+            preparedResult = prepared
+            preparedForID = id
+            preparationStartedAt = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            preparationError = error.localizedDescription
+            preparationStartedAt = nil
         }
     }
 

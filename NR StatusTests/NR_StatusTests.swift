@@ -196,9 +196,13 @@ struct EditorReturnKeyTests {
         #expect(CompletionKeyRouter.route(try event(.command), defaults: defaults) == nil)
         #expect(secondRuns == 2)
         second.onRun = nil
+        var commandReturns = 0
+        second.onCommandReturn = { commandReturns += 1 }
         defaults.set(true, forKey: CompletionKeyRouter.returnRunsQueryKey)
         #expect(CompletionKeyRouter.route(try event(), defaults: defaults) != nil)
         #expect(secondRuns == 2)
+        #expect(CompletionKeyRouter.route(try event(.command), defaults: defaults) == nil)
+        #expect(commandReturns == 1)
     }
 }
 

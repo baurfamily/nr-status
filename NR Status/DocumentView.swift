@@ -152,6 +152,11 @@ struct DocumentView: View {
                         isStale: stale.contains(cell.id),
                         readsFromBelow: readingBelow.contains(cell.id),
                         onFocus: { document.focusedCellId = cell.id },
+                        onFinishEditing: {
+                            if document.focusedCellId == cell.id {
+                                document.focusedCellId = nil
+                            }
+                        },
                         completionScope: {
                             var scope = document.completionScope(excluding: cell.id)
                             scope.revision += String(describing: profileSettings)
@@ -431,6 +436,7 @@ struct CellView: View {
     let isStale: Bool
     let readsFromBelow: Bool
     let onFocus: () -> Void
+    let onFinishEditing: () -> Void
     let completionScope: () -> LuaCompletion.Scope
     let connectionSource: () -> Result<NrqlConnection, Error>
     let onRun: () -> Void
@@ -805,6 +811,12 @@ struct CellView: View {
         .background(EditorFocusAnchor(focusRequested: cell.focusOnAppear, onRun: cell.isRunnable ? {
             onFocus()
             onRun()
+        } : nil, onCommandReturn: cell.kind == .markdown ? {
+            if let draft {
+                cell.editorText = draft
+                self.draft = nil
+            }
+            onFinishEditing()
         } : nil) { cell.focusOnAppear = false })
         .onAppear {
             // a new cell starts with the cursor after its template

@@ -10,16 +10,19 @@ import AppKit
 struct EditorFocusAnchor: NSViewRepresentable {
     let focusRequested: Bool
     var onRun: (() -> Void)? = nil
+    var onCommandReturn: (() -> Void)? = nil
     let onFocused: () -> Void
 
     final class AnchorView: NSView {
         var onRun: (() -> Void)?
+        var onCommandReturn: (() -> Void)?
     }
 
     func makeNSView(context: Context) -> AnchorView { AnchorView() }
 
     func updateNSView(_ anchor: AnchorView, context: Context) {
         anchor.onRun = onRun
+        anchor.onCommandReturn = onCommandReturn
         guard focusRequested else { return }
         // the editor is laid out after this view, so wait a beat
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
@@ -35,19 +38,27 @@ struct EditorFocusAnchor: NSViewRepresentable {
         }
     }
 
-    static func runQuery(for editor: NSTextView) -> Bool {
+    static func runQuery(for editor: NSTextView, modifiers: NSEvent.ModifierFlags = []) -> Bool {
         guard let window = editor.window, let root = window.contentView else { return false }
         let frame = editor.convert(editor.visibleRect.intersection(editor.bounds), to: nil)
         let point = CGPoint(x: frame.midX, y: frame.midY)
-        guard !frame.isEmpty, let action = runAction(in: root, at: point) else { return false }
+        guard !frame.isEmpty,
+              let action = runAction(in: root, at: point, commandReturn: modifiers.contains(.command))
+        else { return false }
         action()
         return true
     }
 
-    private static func runAction(in view: NSView, at point: CGPoint) -> (() -> Void)? {
+    private static func runAction(
+        in view: NSView, at point: CGPoint, commandReturn: Bool
+    ) -> (() -> Void)? {
         if let anchor = view as? AnchorView, anchor.convert(anchor.bounds, to: nil).contains(point),
-           let action = anchor.onRun { return action }
-        return view.subviews.lazy.compactMap { runAction(in: $0, at: point) }.first
+           let action = commandReturn ? anchor.onCommandReturn ?? anchor.onRun : anchor.onRun {
+            return action
+        }
+        return view.subviews.lazy.compactMap {
+            runAction(in: $0, at: point, commandReturn: commandReturn)
+        }.first
     }
 
     private static func textViews(in view: NSView) -> [NSTextView] {

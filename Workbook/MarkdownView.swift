@@ -100,7 +100,13 @@ enum MarkdownParser {
                   let row = tableRow(lines[nextIndex]),
                   row.contains(where: { !$0.isEmpty }) || trimmed.contains("|")
             else { break }
-            rows.append(row)
+            var normalized = row
+            if normalized.count < headers.count {
+                normalized.append(contentsOf: Array(repeating: "", count: headers.count - normalized.count))
+            } else if normalized.count > headers.count {
+                normalized.removeLast(normalized.count - headers.count)
+            }
+            rows.append(normalized)
             nextIndex += 1
         }
         return (headers, rows, nextIndex)

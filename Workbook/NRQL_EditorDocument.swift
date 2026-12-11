@@ -229,6 +229,20 @@ struct NRQL_EditorDocument: FileDocument {
     }
 
     @discardableResult
+    mutating func revealCell(title: String) -> Bool {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let id = cellID(title: title) else { return false }
+        revealCell(id)
+        return true
+    }
+
+    func cellID(title: String) -> NrqlCell.ID? {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        return cells.first(where: { $0.query.title == title })?.id
+    }
+
+    @discardableResult
     mutating func revealWidget(_ widgetID: UUID) -> Bool {
         let matches = cells.filter { $0.widgetID == widgetID }
         guard matches.count == 1, let cell = matches.first else { return false }

@@ -746,9 +746,23 @@ struct CellView: View {
             } else if let markdownError, interpolates {
                 Text(markdownError).foregroundStyle(.red).textSelection(.enabled)
             } else if !interpolates {
-                MarkdownView(text: text)
+                MarkdownView(text: text, onOpenURL: { url in
+                    if let title = MarkdownCellLink.title(from: url),
+                       document.revealCell(title: title) {
+                        cellRevealRequest = UUID()
+                        return .handled
+                    }
+                    return .systemAction
+                })
             } else if let markdownText {
-                MarkdownView(text: markdownText)
+                MarkdownView(text: markdownText, onOpenURL: { url in
+                    if let title = MarkdownCellLink.title(from: url),
+                       document.revealCell(title: title) {
+                        cellRevealRequest = UUID()
+                        return .handled
+                    }
+                    return .systemAction
+                })
             } else {
                 ProgressView("Rendering Markdown...")
             }

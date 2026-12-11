@@ -29,11 +29,13 @@ the workbook cache, or saved CSV/TSV exports.
 
 ## Save Result
 
-Use **Cell Actions > Save Result As…** to write the current successful result as
-CSV or TSV. Lua console output can also be saved as TXT. Exporting uses the
-current result, does not rerun the cell, and does not mutate query state. Values
-use the table formatter, including ISO-8601 timestamps, integer normalization,
-and CSV/TSV escaping.
+Use **Cell Actions > Save Result As…** and choose a format. Tabular results can
+be saved as CSV, TSV, or JSON. Lua console output can also be saved as TXT.
+When a chart is displayed, PNG and PDF are available, with PNG selected by
+default. Exporting uses the current result, does not rerun the cell, and does
+not mutate query state. Values use the table formatter, including ISO-8601
+timestamps, integer normalization, and CSV/TSV escaping. JSON writes the full
+result envelope, including metadata and rows.
 
 The save panel can enable **Update this file after every successful run**.
 Recurring exports store only the format, path, and update intent in cell YAML;

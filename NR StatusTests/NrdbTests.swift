@@ -282,6 +282,26 @@ struct NrdbTests {
             String(data: try ResultExporter.data(for: lua, format: .txt), encoding: .utf8)
                 == "first\nsecond"
         )
+        let json = try JSONDecoder().decode(
+            JSONValue.self, from: ResultExporter.data(for: query, format: .json)
+        )
+        #expect(json["nrql"] != nil)
+        #expect(json["rows"] != nil)
+    }
+
+    @MainActor @Test func resultExportOffersChartAndDataFormats() throws {
+        let query = NrqlQuery(from: "```cell_config\nchart: line\n```\n```nrql\nSELECT count(*) TIMESERIES\n```")
+        query.setState(.loaded(try container(results: """
+            [
+              {"beginTimeSeconds":1700000000,"endTimeSeconds":1700000060,"count":2},
+              {"beginTimeSeconds":1700000060,"endTimeSeconds":1700000120,"count":3}
+            ]
+            """)))
+        #expect(ResultExporter.formats(for: query) == [.png, .pdf, .csv, .tsv, .json])
+        let png = try ResultExporter.data(for: query, format: .png)
+        let pdf = try ResultExporter.data(for: query, format: .pdf)
+        #expect(png.starts(with: Data([0x89, 0x50, 0x4E, 0x47])))
+        #expect(String(data: pdf.prefix(5), encoding: .ascii) == "%PDF-")
     }
 
     @Test func tableCopyEscapesTSVAndCSV() {

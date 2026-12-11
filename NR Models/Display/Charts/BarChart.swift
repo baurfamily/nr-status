@@ -8,10 +8,34 @@
 import SwiftUI
 import Charts
 
+private struct BarFacetLabelModifier: ViewModifier {
+    let label: String?
+    let isHorizontal: Bool
+
+    func body(content: Content) -> some View {
+        if let label, isHorizontal {
+            content.chartYAxisLabel(label)
+        } else if let label {
+            content.chartXAxisLabel(label)
+        } else {
+            content
+        }
+    }
+}
+
 struct BarChart: View {
+    struct HoverItem: Identifiable {
+        var id: String
+        var category: String
+        var value: Double
+        var field: String
+    }
+
     var config: ChartConfiguration
     var categoryAxisVisible = true
     var legendVisibility: Visibility = .automatic
+    @State private var hoverItem: HoverItem?
+    @State private var hoverLocation: CGPoint?
     
     var resultContainer: NrdbResultContainer {
         config.resultContainer
@@ -36,6 +60,89 @@ struct BarChart: View {
                 $0.facet == nil || selectedFacets.contains($0.facet!)
             }
         }
+    }
+
+    var isHorizontal: Bool { config.bar.isHorizontal }
+
+    var generalFacetLabel: String? {
+        if let facetNames = metadata.facets, let name = facetNames.first, !name.isEmpty {
+            return name
+        }
+        return resultContainer.isFaceted ? "Facet" : nil
+    }
+
+    var hoverItems: [HoverItem] {
+        var items: [HoverItem] = []
+        for datum in filteredData {
+            for field in selectedFields {
+                let value = datum.numberFields[field] ?? 0
+                let category: String?
+                if switchFieldsAndFacets {
+                    category = field
+                } else if resultContainer.isFaceted {
+                    category = datum.facet
+                } else if resultContainer.isMultiFaceted {
+                    category = datum.facets?.dropFirst().first
+                } else {
+                    category = datum.isTimeseries ? field : nil
+                }
+                if let category {
+                    items.append(HoverItem(
+                        id: "\(category)-\(field)-\(datum.id)",
+                        category: category,
+                        value: value,
+                        field: field
+                    ))
+                }
+            }
+        }
+        return items
+    }
+
+    private func nearestHoverItem(at location: CGPoint, proxy: ChartProxy) -> HoverItem? {
+        guard !hoverItems.isEmpty else { return nil }
+        var nearest: HoverItem?
+        var nearestDistance = CGFloat.greatestFiniteMagnitude
+
+        for item in hoverItems {
+            let categoryPosition: CGPoint?
+            if isHorizontal {
+                if let y = proxy.position(forY: item.category) {
+                    categoryPosition = CGPoint(x: 0, y: y)
+                } else {
+                    categoryPosition = nil
+                }
+            } else if let x = proxy.position(forX: item.category) {
+                categoryPosition = CGPoint(x: x, y: 0)
+            } else {
+                categoryPosition = nil
+            }
+            guard let categoryPosition else { continue }
+
+            let valuePosition: CGFloat?
+            if isHorizontal {
+                valuePosition = proxy.position(forX: item.value)
+            } else {
+                valuePosition = proxy.position(forY: item.value)
+            }
+            guard let valuePosition else { continue }
+
+            let distance: CGFloat
+            if isHorizontal {
+                distance = hypot(location.x - valuePosition, location.y - categoryPosition.y)
+            } else {
+                distance = hypot(location.x - categoryPosition.x, location.y - valuePosition)
+            }
+            if distance < nearestDistance {
+                nearest = item
+                nearestDistance = distance
+            }
+        }
+        return nearest
+    }
+
+    static func exactValue(_ value: Double) -> String {
+        value.formatted(.number)
     }
 
     var categoryAxisValues: [String] {
@@ -88,11 +195,20 @@ struct BarChart: View {
     @ChartContentBuilder
     func timeseriesBar(for field: String, in datum: NrdbResults.Datum) -> some ChartContent {
         let series = seriesNames(for: field, in: datum)
-        let bar = BarMark(
-            x: .value("Timestamp", resultContainer.comparisonDate(for: datum) ?? datum.beginTime!),
-            y: .value(field, datum.numberFields[field] ?? 0)
-        )
-        .foregroundStyle(by: .value(series.0, series.1))
+        let bar: BarMark
+        if isHorizontal {
+            bar = BarMark(
+                x: .value(field, datum.numberFields[field] ?? 0),
+                y: .value("Timestamp", resultContainer.comparisonDate(for: datum) ?? datum.beginTime!)
+            )
+            .foregroundStyle(by: .value(series.0, series.1))
+        } else {
+            bar = BarMark(
+                x: .value("Timestamp", resultContainer.comparisonDate(for: datum) ?? datum.beginTime!),
+                y: .value(field, datum.numberFields[field] ?? 0)
+            )
+            .foregroundStyle(by: .value(series.0, series.1))
+        }
 
         if resultContainer.isComparable {
             bar.position(by: .value("Comparison", datum.comparison.rawValue))
@@ -111,68 +227,127 @@ struct BarChart: View {
                 ForEach(selectedFields, id:\.self) { fieldName in
                     if let facet = datum.facet {
                         if selectedFacets.contains(facet) {
-                            BarMark(
-                                x: .value( "Field", fieldName ),
-                                y: .value( facet, datum.numberFields[fieldName] ?? 0 )
-                            ).foregroundStyle(
-                                by: .value(
-                                    Text(verbatim: facet),
-                                    facet
+                            let bar = isHorizontal
+                                ? BarMark(
+                                    x: .value(facet, datum.numberFields[fieldName] ?? 0),
+                                    y: .value("Field", fieldName)
                                 )
-                            )
+                                : BarMark(
+                                    x: .value("Field", fieldName),
+                                    y: .value(facet, datum.numberFields[fieldName] ?? 0)
+                                )
+                            bar.foregroundStyle(by: .value(Text(verbatim: facet), facet))
                         }
                     }
                 }
             } else {
                 ForEach(selectedFields, id:\.self) { fieldName in
                     if resultContainer.isFaceted, let facet = datum.facet {
-                        BarMark(
-                            x: .value("Facet", facet),
-                            y: .value(fieldName, datum.numberFields[fieldName] ?? 0)
-                        )
-                        .foregroundStyle(
-                            by: .value(
-                                Text(verbatim: facet),
-                                facet
+                        let bar = isHorizontal
+                            ? BarMark(
+                                x: .value(fieldName, datum.numberFields[fieldName] ?? 0),
+                                y: .value("Facet", facet)
                             )
-                        )
+                            : BarMark(
+                                x: .value("Facet", facet),
+                                y: .value(fieldName, datum.numberFields[fieldName] ?? 0)
+                            )
+                        bar
+                            .foregroundStyle(by: .value(Text(verbatim: facet), facet))
+                            .annotation(position: isHorizontal ? .top : .automatic) {
+                                if isHorizontal {
+                                    Text(Self.wrappedAxisLabel(facet))
+                                        .font(.caption2)
+                                        .lineLimit(2)
+                                }
+                            }
                     } else if resultContainer.isMultiFaceted, let facets = datum.facets, facets.count >= 2 {
-                        BarMark(
-                            x: .value("Facet", facets[1]),
-                            y: .value(fieldName, datum.numberFields[fieldName] ?? 0)
-                        )
-                        .foregroundStyle(
-                            by: .value( "Facet", facets[0] )
-                        )
+                        let bar = isHorizontal
+                            ? BarMark(
+                                x: .value(fieldName, datum.numberFields[fieldName] ?? 0),
+                                y: .value("Facet", facets[1])
+                            )
+                            : BarMark(
+                                x: .value("Facet", facets[1]),
+                                y: .value(fieldName, datum.numberFields[fieldName] ?? 0)
+                            )
+                        bar
+                            .foregroundStyle(by: .value("Facet", facets[0]))
+                            .annotation(position: isHorizontal ? .top : .automatic) {
+                                if isHorizontal {
+                                    Text(Self.wrappedAxisLabel(facets[1]))
+                                        .font(.caption2)
+                                        .lineLimit(2)
+                                }
+                            }
                     }
                 }
             }
         }
         .chartLegend(effectiveLegendVisibility)
+        .chartYAxis(isHorizontal ? .hidden : .automatic)
+        .chartXAxis(isHorizontal ? .automatic : .automatic)
+        .modifier(BarFacetLabelModifier(
+            label: generalFacetLabel,
+            isHorizontal: isHorizontal
+        ))
     }
 
     var body: some View {
-        if categoryAxisValues.isEmpty {
-            chart
-        } else {
-            chart
-                .chartXAxis {
-                    AxisMarks(values: categoryAxisValues) { value in
-                        AxisGridLine()
-                        AxisTick()
-                        AxisValueLabel {
-                            if let label = value.as(String.self) {
-                                Text(Self.wrappedAxisLabel(label))
-                                    .font(.caption2)
-                                    .multilineTextAlignment(.center)
-                                    .lineLimit(3)
-                                    .frame(width: 96)
+    let overlaid = chart
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                ZStack(alignment: .topLeading) {
+                    Rectangle()
+                        .fill(.clear)
+                        .contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            switch phase {
+                            case .active(let location):
+                                hoverLocation = location
+                                hoverItem = nearestHoverItem(
+                                    at: location,
+                                    proxy: proxy
+                                )
+                            case .ended:
+                                hoverItem = nil
+                                hoverLocation = nil
                             }
+                            }
+                    if let hoverItem, let hoverLocation {
+                        Text(Self.exactValue(hoverItem.value))
+                            .font(.caption)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 4)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                            .position(
+                                x: min(max(32, hoverLocation.x), geometry.size.width - 32),
+                                y: max(16, hoverLocation.y - 24)
+                            )
                         }
                     }
                 }
         }
-    }
+
+        if isHorizontal || categoryAxisValues.isEmpty {
+        overlaid
+        } else {
+        overlaid.chartXAxis {
+                AxisMarks(values: categoryAxisValues) { value in
+                    AxisGridLine()
+                    AxisTick()
+                    AxisValueLabel {
+                        if let label = value.as(String.self) {
+                            Text(Self.wrappedAxisLabel(label))
+                                .font(.caption2)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(3)
+                                .frame(width: 96)
+                        }
+                    }
+                }
+            }
+        }
 }
 
 #Preview("Timeseries (faceted)") {

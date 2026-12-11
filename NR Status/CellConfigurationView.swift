@@ -292,6 +292,7 @@ struct CellConfigurationView: View {
             attributeToggle("Separated", "separated")
         case .bar:
             attributeToggle("Pivot Fields & Facets", "pivot")
+            attributeToggle("Horizontal bars", "horizontal")
         case .plot:
             attributeToggle("Color facets", "color-facets")
             attributeToggle("X log scale", "x-log")

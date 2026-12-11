@@ -122,7 +122,7 @@ struct CellConfigurationView: View {
                 labeledField("Account IDs", text: value("accounts"), placeholder: "Comma separated; default if empty")
             }
             if !isDocument {
-                Toggle("Collapsed on open", isOn: Binding(
+                Toggle("Collapsed", isOn: Binding(
                     get: { cell.isCollapsed },
                     set: { cell.setCollapsed($0) }
                 ))
@@ -235,7 +235,7 @@ struct CellConfigurationView: View {
 
     private var displaySelector: some View {
         HStack {
-            Text("Display")
+            Text("Chart display")
             Spacer()
             Menu {
                 displayOption(cell.kind == .nerdgraph ? "Automatic (JSON)" : "Automatic", value: "")

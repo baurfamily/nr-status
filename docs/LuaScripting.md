@@ -232,7 +232,7 @@ otherwise transform it as above.
 
 ## Console output
 
-Use **Display > Console** in a Lua cell's Settings, or set `chart: console`,
+Use **Chart display > Console** in a Lua cell's Settings, or set `chart: console`,
 to show `print()` output instead of a chart:
 
 ````text

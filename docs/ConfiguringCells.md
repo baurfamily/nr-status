@@ -34,8 +34,8 @@ configure a cell before running it.
 | Variable binding / Whole response variable | Name the complete NRQL/Lua/SQL result or GraphQL response (`var`) |
 | Account IDs | Override NRQL routing for this cell |
 | Hide query on open and export | Exclude code from HTML/PDF and retain the legacy opening-collapse default when `collapsed` is absent |
-| Collapsed on open | Persist the code cell's expanded or collapsed state |
-| Display | Automatic chart, explicit chart type, JSON, Hidden, Lua Console, or GraphQL Bindings |
+| Collapsed | Persist the code cell's expanded or collapsed state |
+| Chart display | Automatic chart, explicit chart type, JSON, Hidden, Lua Console, or GraphQL Bindings |
 | Chart height (lines) | Positive whole display lines; leave blank for Auto |
 
 The **Bindings** tab, between **Settings** and **Text**, edits the `bindings`
@@ -59,7 +59,7 @@ Press **Esc** in configuration expressions for completion of `config`,
 
 ## Configure a chart
 
-1. Choose **Display**, then a supported chart type. Running the cell reveals
+1. Choose **Chart display**, then a supported chart type. Running the cell reveals
    which types its result supports.
 2. Adjust the type-specific controls: line/point styling, pie segments, bar
    pivoting, scatter fields/log axes, or billboard gauges.

@@ -45,6 +45,7 @@ struct ChartAvailability {
     let numericFieldCount: Int
     let hasTimestamp: Bool
     let kind: NrqlCellKind
+    let automaticType: ChartType?
 
     var availableTypes: [ChartType] {
         let available = options.filter(\.isAvailable).map(\.type)
@@ -68,14 +69,19 @@ struct ChartAvailability {
             let hasTime = shape.isTimeseries || shape.isEvents
             numericFieldCount = numericCount
             hasTimestamp = hasTime
+            automaticType = .table
         } else if let container = result.resultContainer {
             shape = container.chartShape
             isFaceted = shape.isFaceted || shape.isMultiFaceted
             numericFieldCount = shape.numberFieldCount
             hasTimestamp = shape.isTimeseries || shape.isEvents
+            automaticType = kind == .sql
+                ? .table
+                : ChartConfiguration(resultContainer: container).chartType
         } else {
             numericFieldCount = 0
             hasTimestamp = false
+            automaticType = nil
             options = [Option(type: .table, reason: nil)]
             return
         }

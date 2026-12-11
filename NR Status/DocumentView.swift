@@ -1051,9 +1051,8 @@ struct CellView: View {
         let selected: QuickDisplayMode? = configured == "none"
             ? nil
             : available.first(where: { $0.id == configured })
-                ?? (cell.kind == .sql
-                    ? .chart(.table)
-                    : availability.availableTypes.first.map(QuickDisplayMode.chart) ?? .chart(.table))
+                ?? availability.automaticType.map(QuickDisplayMode.chart)
+                ?? .chart(.table)
         HStack(spacing: 4) {
             if compact {
                 Menu {

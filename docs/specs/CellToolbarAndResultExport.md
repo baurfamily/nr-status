@@ -67,11 +67,18 @@ Add **Save Result As…** to the kebab menu for successful runnable cells.
 Supported formats:
 
 - CSV: tabular NRQL/Lua/SQL results.
-- TSV: tabular NRQL/Lua/SQL results (default extension `.tsv`).
+- TSV: tabular NRQL/Lua/SQL results.
+- JSON: the full executed result envelope, including result metadata and
+  available bindings/response fields.
 - TXT: Lua console/plain-text results only.
+- PNG: the currently displayed chart, rendered at high resolution.
+- PDF: the currently displayed chart as one fitted page.
 
 The save panel:
 
+- Shows a **Format** popup listing only formats available for the current cell.
+- Defaults to PNG when a chart is currently displayed.
+- Changing the format updates the suggested filename extension.
 - Suggests `<cell-title>.<format>`.
 - Shows **Update this file after every successful run**.
 - Restricts the default location to the workbook directory, with explicit user
@@ -83,6 +90,17 @@ Column/value formatting reuses the results-table formatter:
 - timestamps as ISO-8601,
 - integers without `.0`,
 - quoted CSV/escaped TSV where required.
+
+Chart image export uses the same chart type, field selection, facet selection,
+and visual settings as the visible chart. It captures only the chart, not the
+cell header or surrounding editor. JSON export is independent of the selected
+chart and does not convert SQL through NRQL.
+
+Recurring export supports every available format. For chart formats, the saved
+image/PDF is regenerated from the chart configuration after every successful
+run. For JSON/TXT/data formats, the current executed result is serialized
+directly. A changed result that can no longer produce the configured format
+reports an export error without failing the query.
 
 ## 6. Recurring saved result
 
@@ -147,7 +165,11 @@ Result export is not the same as SQL `COPY TO`.
 - Opening settings hides the toolbar without overlap.
 - Cache popover uses relative humanized age and exact secondary timestamp.
 - Collapse state round-trips through save/reopen and config.
-- CSV/TSV/TXT save data and escaping.
+- CSV/TSV/JSON/TXT save data and escaping.
+- PNG/PDF save the current chart and preserve chart settings.
+- The Format popup shows only formats valid for the current display/result.
+- Changing Format updates the suggested extension; manual extension edits do
+  not silently change format.
 - Recurring save runs only after successful results, never failed runs.
 - Relative paths and external security-scoped paths.
 - Export failure leaves successful query state intact.

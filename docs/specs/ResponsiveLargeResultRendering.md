@@ -1,4 +1,4 @@
-# Responsive large-result rendering — Spec (DRAFT, awaiting review)
+# Responsive large-result rendering — Spec (approved)
 
 ## Goal
 

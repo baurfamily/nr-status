@@ -49,6 +49,13 @@ Clicking the currently selected display mode writes `chart: none` and hides the
 result. Clicking any mode while hidden shows it. The settings sidebar owns
 display selection while it is open, so the compact header selector is hidden.
 
+Large results are prepared in the background before their display is shown. If
+preparation takes more than 3 seconds, the result pane offers **Keep waiting**
+or **Cancel** without blocking the workbook. Cancel restores the previously
+selected mode. Oversized charts use a bounded, deterministic interactive
+sample; the chart status shows the displayed/source row counts. Result
+bindings, caches, and file exports continue to use every source row.
+
 `query: hide` does not follow live expand/collapse state. Manually expanding
 code does not include it in an export when this setting is active. The separate
 `collapsed` setting follows the **Show/Hide Query** button and controls reopening.

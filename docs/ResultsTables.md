@@ -17,6 +17,16 @@ Native workbook tables support:
 Sorting is view-local and does not change exports or upstream bindings. Widget
 tables remain display-only.
 
+JSON results use paged, lazily opened containers for large responses. Search is
+debounced and runs in the background; long searches offer **Keep waiting** and
+**Cancel**. Search displays up to the first 500 matches without recursively
+constructing the full SwiftUI tree.
+
+Large table/chart preparation is cancellable and runs away from the main thread.
+If it takes longer than 3 seconds, canceling restores the previous display
+mode. Interactive chart row limits do not affect copied rows, result bindings,
+the workbook cache, or saved CSV/TSV exports.
+
 ## Save Result
 
 Use **Cell Actions > Save Result As…** to write the current successful result as

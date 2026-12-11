@@ -468,6 +468,7 @@ struct CellView: View {
     @State private var showsWarnings = false
     @State private var showsChartHelp = false
     @State private var showsCacheStatus = false
+    @State private var previousExplicitDisplayMode: String?
     // what the editor shows while typing; copied into the document after a pause so each
     // keystroke doesn't refresh the editor (which would break its undo coalescing)
     @State private var draft: String?
@@ -549,6 +550,9 @@ struct CellView: View {
         .onChange(of: cell.isCollapsed) {
             if cell.kind == .config && cell.isCollapsed { showsChartSettings = false }
         }
+        .onChange(of: explicitDisplayMode) { oldValue, _ in
+            previousExplicitDisplayMode = oldValue
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 8)
                 .stroke(
@@ -575,7 +579,7 @@ struct CellView: View {
                             CellResultView(query: cell.query, onAddBinding: {
                                 bindingNode = $0
                                 showsChartSettings = true
-                            })
+                            }, onCancelPreparation: restorePreviousDisplayMode)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -698,6 +702,20 @@ struct CellView: View {
         cell.query.text = cell.storedText(forEditorText: source.editorText)
         position = .init(selections: [NSRange(location: selection.location + name.utf16.count, length: 0)], verticalScrollPosition: position.verticalScrollPosition)
         cell.focusOnAppear = true
+        onFocus()
+    }
+
+    private var explicitDisplayMode: String? {
+        let value = NrqlCellSource.value("chart", in: cell.configurationText)
+        return value.isEmpty ? nil : value
+    }
+
+    private func restorePreviousDisplayMode() {
+        cell.configurationText = NrqlCellSource.updating(
+            "chart", values: previousExplicitDisplayMode.map { [$0] } ?? [],
+            in: cell.configurationText
+        )
+        cell.query.text = cell.text
         onFocus()
     }
 
@@ -1181,8 +1199,15 @@ struct CellResultView: View {
     let query: NrqlQuery
     var onHeightChange: ((Int?) -> Void)?
     var onAddBinding: ((JSONNode) -> Void)?
+    var onCancelPreparation: (() -> Void)?
     @State private var chartHeight: CGFloat = 300
     @State private var previewHeightInLines: Int?
+    @State private var preparedResult: PreparedResult?
+    @State private var preparationError: String?
+    @State private var showPreparationPrompt = false
+    @State private var preparationStartedAt: Date?
+    @State private var preparedForID: String?
+    @State private var preparationRetry = 0
 
     private var displayedFormat: ChartFormat {
         var format = query.format ?? ChartFormat()
@@ -1216,15 +1241,147 @@ struct CellResultView: View {
             ConsoleOutputView(lines: output)
                 .padding(8)
                 .background(.quaternary.opacity(0.5))
-        } else if let json = query.displayedJSON {
-            switch json {
-            case .success(let value):
-                JSONResultView(value: value, onAddBinding: onAddBinding)
-            case .failure(let error):
-                Text(error.localizedDescription).foregroundStyle(.red).textSelection(.enabled)
-            }
+        } else if let input = preparationInput {
+            preparedContent(input)
+                .task(id: "\(preparationID)|\(preparationRetry)") {
+                    await prepare(input, id: preparationID)
+                }
         } else {
             resultContent
+        }
+    }
+
+    private var preparationID: String {
+        [
+            String(describing: query.loadedAt?.timeIntervalSinceReferenceDate),
+            String(describing: query.format?.type),
+            String(query.format?.showsJSON == true),
+            String(query.format?.hidesChart == true),
+        ].joined(separator: "|")
+    }
+
+    private var preparationInput: ResultPreparationInput? {
+        if let json = query.jsonResult {
+            return query.format?.hidesChart == true && query.failedBindingResponse == nil
+                ? nil : .json(json)
+        }
+        if query.format?.showsJSON == true {
+            switch query.state {
+            case .loaded(let container): return .tabularJSON(container)
+            case .sqlLoaded(let result): return .sqlJSON(result)
+            default: return nil
+            }
+        }
+        switch query.state {
+        case .loaded(let container):
+            return query.format?.hidesChart == true ? nil : .chart(container)
+        case .sqlLoaded(let result):
+            guard query.format?.type != nil, query.format?.type != .table,
+                  query.format?.hidesChart != true else { return nil }
+            return .sqlChart(result)
+        default:
+            return nil
+        }
+    }
+
+    @ViewBuilder private func preparedContent(_ input: ResultPreparationInput) -> some View {
+        if let error = preparationError {
+            VStack(spacing: 8) {
+                Text(error).foregroundStyle(.red)
+                HStack {
+                    Button("Try again") { preparationRetry += 1 }
+                    Button("Return to previous mode") { onCancelPreparation?() }
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 100)
+        } else if preparedForID == preparationID, let preparedResult {
+            switch preparedResult {
+            case .json(let value, let nodeCount):
+                VStack(alignment: .leading, spacing: 4) {
+                    if nodeCount > 10_000 {
+                        Text("\(nodeCount.formatted()) JSON nodes; containers open in pages.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    JSONResultView(value: value, onAddBinding: onAddBinding)
+                        .id(preparationID)
+                }
+            case .chart(let container, let sourceCount):
+                VStack(spacing: 4) {
+                    if container.data.count < sourceCount {
+                        Text("Showing \(container.data.count.formatted()) of \(sourceCount.formatted()) source rows")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    ConfigurableChartView(resultsContainer: container, format: displayedFormat)
+                        .withoutConfiguration()
+                        .documentSized()
+                        .id("\(preparationID)|\(String(describing: displayedFormat))")
+                        .frame(maxWidth: .infinity)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chartHeight = $0 }
+                    if onHeightChange != nil { resizeHandle }
+                }
+            }
+        } else {
+            preparationProgress
+        }
+    }
+
+    @ViewBuilder private var preparationProgress: some View {
+        VStack(spacing: 8) {
+            ProgressView()
+            if let preparationStartedAt {
+                TimelineView(.periodic(from: preparationStartedAt, by: 1)) { context in
+                    Text("\(max(0, Int(context.date.timeIntervalSince(preparationStartedAt))))s preparing")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if showPreparationPrompt {
+                Text("This display is taking a while to prepare.")
+                    .font(.callout)
+                HStack {
+                    Button("Keep waiting") { showPreparationPrompt = false }
+                    Button("Cancel") { onCancelPreparation?() }
+                        .buttonStyle(.borderedProminent)
+                }
+            } else if onCancelPreparation != nil, preparationStartedAt != nil {
+                Button("Cancel") { onCancelPreparation?() }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 100)
+    }
+
+    @MainActor private func prepare(_ input: ResultPreparationInput, id: String) async {
+        preparedResult = nil
+        preparedForID = nil
+        preparationError = nil
+        showPreparationPrompt = false
+        preparationStartedAt = Date()
+        let prompt = Task {
+            try await Task.sleep(for: ResultPreparation.promptDelay)
+            guard !Task.isCancelled else { return }
+            showPreparationPrompt = true
+        }
+        defer { prompt.cancel() }
+        do {
+            let worker = Task.detached {
+                try await ResultPreparation.prepare(input)
+            }
+            let prepared = try await withTaskCancellationHandler {
+                try await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard id == preparationID, !Task.isCancelled else { return }
+            preparedResult = prepared
+            preparedForID = id
+            preparationStartedAt = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            preparationError = error.localizedDescription
+            preparationStartedAt = nil
         }
     }
 

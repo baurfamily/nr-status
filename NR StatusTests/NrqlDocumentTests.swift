@@ -713,6 +713,38 @@ struct NerdgraphCellTests {
         #expect(JSONNode(key: "name", value: .string("Checkout")).displayValue(isExpanded: true) == #""Checkout""#)
     }
 
+    @Test func largeJSONNodesPageChildrenInsteadOfMaterializingAll() {
+        let values = (0..<10_000).map { JSONValue.number(Decimal($0)) }
+        let root = JSONNode(key: "$", value: .array(values))
+        #expect(root.childCount == 10_000)
+        #expect(root.children(limit: ResultPreparation.jsonChildPageSize).count == 100)
+    }
+
+    @Test func resultPreparationBoundsChartRowsAndFindsJSONPaths() async throws {
+        let container = try JSONDecoder().decode(NrdbResultContainer.self, from: Data("""
+            {"nrql":"SELECT count(*)","results":[
+              \((0..<12_000).map { #"{"count":\#($0)}"# }.joined(separator: ","))
+            ],"metadata":{"facets":null,"timeWindow":null}}
+            """.utf8))
+        let chart = try await ResultPreparation.prepare(.chart(container))
+        guard case .chart(let sample, let sourceCount) = chart else {
+            Issue.record("Expected chart preparation")
+            return
+        }
+        #expect(sourceCount == 12_000)
+        #expect(sample.data.count == ResultPreparation.chartPointLimit)
+        #expect(sample.data.first?.numberFields["count"] == 0)
+        #expect(sample.data.last?.numberFields["count"] == 11_999)
+
+        let matches = try await Task.detached {
+            try ResultPreparation.search(
+                .object(["items": .array([.object(["name": .string("Checkout")])])]),
+                text: "Checkout"
+            )
+        }.value
+        #expect(matches.map(\.displayPath) == ["$.items[1].name"])
+    }
+
     @Test func graphQLCommentsAreNotConfiguration() throws {
         let text = """
 

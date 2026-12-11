@@ -177,19 +177,26 @@ enum MarkdownParser {
     static func html(_ text: String) -> String {
         blocks(text).map { block -> String in
             switch block {
-            case .heading(let level, let text): "<h\(level)>\(inlineHTML(text))</h\(level)>"
-            case .paragraph(let text): "<p>\(inlineHTML(text))</p>"
-            case .bullets(let items): "<ul>" + items.map { "<li>\(inlineHTML($0))</li>" }.joined() + "</ul>"
-            case .numbered(let items): "<ol>" + items.map { "<li>\(inlineHTML($0))</li>" }.joined() + "</ol>"
-            case .quote(let text): "<blockquote>\(inlineHTML(text))</blockquote>"
-            case .code(let text): "<pre>\(escape(text))</pre>"
-            case .rule: "<hr>"
+            case .heading(let level, let text):
+                return "<h\(level)>\(inlineHTML(text))</h\(level)>"
+            case .paragraph(let text):
+                return "<p>\(inlineHTML(text))</p>"
+            case .bullets(let items):
+                return "<ul>" + items.map { "<li>\(inlineHTML($0))</li>" }.joined() + "</ul>"
+            case .numbered(let items):
+                return "<ol>" + items.map { "<li>\(inlineHTML($0))</li>" }.joined() + "</ol>"
+            case .quote(let text):
+                return "<blockquote>\(inlineHTML(text))</blockquote>"
+            case .code(let text):
+                return "<pre>\(escape(text))</pre>"
+            case .rule:
+                return "<hr>"
             case .table(let headers, let rows):
                 let headerCells = headers.map { "<th>\(inlineHTML($0))</th>" }.joined()
                 let bodyRows = rows.map { row in
                     "<tr>" + row.map { "<td>\(inlineHTML($0))</td>" }.joined() + "</tr>"
                 }.joined(separator: "\n")
-                "<table>\n<thead>\n<tr>\(headerCells)</tr>\n</thead>\n<tbody>\n\(bodyRows)\n</tbody>\n</table>"
+                return "<table>\n<thead>\n<tr>\(headerCells)</tr>\n</thead>\n<tbody>\n\(bodyRows)\n</tbody>\n</table>"
             }
         }.joined(separator: "\n")
     }

@@ -29,6 +29,11 @@ struct NrdbTests {
         #expect(BarChart(config: config, legendVisibility: .hidden).effectiveLegendVisibility == .hidden)
     }
 
+    @Test func barCategoryLabelsIncludeWrapOpportunities() {
+        #expect(BarChart.wrappedAxisLabel("Controller/Migrate_entities") ==
+            "Controller/\u{200B}Migrate_\u{200B}entities")
+    }
+
     @Test(arguments: [
         #"[{"beginTimeSeconds":100,"endTimeSeconds":160,"facet":"API","count":10}]"#,
         #"[{"facet":["API","200"],"count":10},{"facet":["Web","200"],"count":20}]"#

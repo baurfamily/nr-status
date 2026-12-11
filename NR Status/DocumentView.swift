@@ -1020,13 +1020,17 @@ struct CellView: View {
                                     .font(.caption)
                                     .foregroundStyle(.orange)
                             }
-                            HStack {
+                            VStack(alignment: .leading, spacing: 6) {
                                 Button("Save Again", action: onSaveResult)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 Button("Reveal in Finder", action: onRevealResultExport)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 if export.update {
                                     Button("Disable recurring save", action: onDisableResultExport)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
+                            .fixedSize(horizontal: false, vertical: true)
                         }
                     } else if cell.query.resultExportError != nil {
                         Text("The last result export did not complete.")

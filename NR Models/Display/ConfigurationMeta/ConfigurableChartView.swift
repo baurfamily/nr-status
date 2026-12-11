@@ -10,6 +10,16 @@ import Charts
 import WidgetKit
 import AppKit
 
+private extension View {
+    @ViewBuilder func hidingXAxis(_ hidden: Bool) -> some View {
+        if hidden {
+            chartXAxis(.hidden)
+        } else {
+            self
+        }
+    }
+}
+
 enum WidgetLegendPolicy {
     static func fits(labels: [String], width: CGFloat, additionalLines: Int = 0) -> Bool {
         guard !labels.isEmpty else { return additionalLines <= 2 }
@@ -146,7 +156,7 @@ struct ConfigurableChartView: View {
             case .table: TableChart(config: config, isWidget: usesWidgetSizing)
             }
         }
-        .chartXAxis(usesWidgetSizing && widgetFamily != .systemLarge ? .hidden : .automatic)
+        .hidingXAxis(usesWidgetSizing && widgetFamily != .systemLarge)
         .chartYAxis(usesWidgetSizing && widgetFamily != .systemLarge ? .hidden : .automatic)
         .chartLegend(legendVisibility)
     }

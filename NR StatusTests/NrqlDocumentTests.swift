@@ -549,11 +549,13 @@ struct NerdgraphCellTests {
             ```
             """)
 
-        #expect(document.revealCell(title: "Errors"))
-            #expect(document.focusedCellId == document.cells[1].id)
-            #expect(!document.cells[1].isCollapsed)
-        #expect(!document.revealCell(title: "Missing"))
-            #expect(document.focusedCellId == document.cells[1].id)
+        let revealed = document.revealCell(title: "Errors")
+        #expect(revealed)
+        #expect(document.focusedCellId == document.cells[1].id)
+        #expect(!document.cells[1].isCollapsed)
+        let missing = document.revealCell(title: "Missing")
+        #expect(!missing)
+        #expect(document.focusedCellId == document.cells[1].id)
     }
 
     @Test func jsonAndNoneDisplayModesPreserveLoadedNRQLBindings() throws {

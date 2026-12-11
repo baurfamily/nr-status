@@ -217,7 +217,7 @@ enum MarkdownParser {
     /// Inline Markdown (emphasis, code, links) as styled text.
     static func inline(_ text: String, enableCellLinks: Bool = false) -> AttributedString {
         let source = enableCellLinks ? cellLinkSource(text) : text
-        (try? AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+        return (try? AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(text)
     }
 
@@ -295,15 +295,15 @@ enum MarkdownParser {
 /// Renders Markdown text.
 struct MarkdownView: View {
     let blocks: [MarkdownBlock]
-    let onOpenURL: ((URL) -> OpenURLResult)?
+    let openURLHandler: ((URL) -> OpenURLAction.Result)?
 
-    init(text: String, onOpenURL: ((URL) -> OpenURLResult)? = nil) {
+    init(text: String, onOpenURL: ((URL) -> OpenURLAction.Result)? = nil) {
         blocks = MarkdownParser.blocks(text)
-        self.onOpenURL = onOpenURL
+        openURLHandler = onOpenURL
     }
-    init(blocks: [MarkdownBlock], onOpenURL: ((URL) -> OpenURLResult)? = nil) {
+    init(blocks: [MarkdownBlock], onOpenURL: ((URL) -> OpenURLAction.Result)? = nil) {
         self.blocks = blocks
-        self.onOpenURL = onOpenURL
+        openURLHandler = onOpenURL
     }
 
     var body: some View {
@@ -315,31 +315,31 @@ struct MarkdownView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .textSelection(.enabled)
         .environment(\.openURL, OpenURLAction { url in
-                onOpenURL?(url) ?? .systemAction
+            openURLHandler?(url) ?? .systemAction
         })
     }
 
     @ViewBuilder private func view(for block: MarkdownBlock) -> some View {
         switch block {
         case .heading(let level, let text):
-            Text(MarkdownParser.inline(text, enableCellLinks: onOpenURL != nil))
+            Text(MarkdownParser.inline(text, enableCellLinks: openURLHandler != nil))
                 .font(level == 1 ? .title : level == 2 ? .title2 : level == 3 ? .title3 : .headline)
         case .paragraph(let text):
-            Text(MarkdownParser.inline(text, enableCellLinks: onOpenURL != nil))
+            Text(MarkdownParser.inline(text, enableCellLinks: openURLHandler != nil))
         case .bullets(let items):
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    Text("•  ") + Text(MarkdownParser.inline(item, enableCellLinks: onOpenURL != nil))
+                    Text("•  ") + Text(MarkdownParser.inline(item, enableCellLinks: openURLHandler != nil))
                 }
             }
         case .numbered(let items):
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                    Text("\(index + 1).  ") + Text(MarkdownParser.inline(item, enableCellLinks: onOpenURL != nil))
+                    Text("\(index + 1).  ") + Text(MarkdownParser.inline(item, enableCellLinks: openURLHandler != nil))
                 }
             }
         case .quote(let text):
-            Text(MarkdownParser.inline(text, enableCellLinks: onOpenURL != nil))
+            Text(MarkdownParser.inline(text, enableCellLinks: openURLHandler != nil))
                 .foregroundStyle(.secondary)
                 .padding(.leading, 10)
                 .overlay(alignment: .leading) { Rectangle().fill(.secondary).frame(width: 3) }
@@ -356,14 +356,14 @@ struct MarkdownView: View {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                     GridRow {
                         ForEach(Array(headers.enumerated()), id: \.offset) { _, header in
-                            Text(MarkdownParser.inline(header))
+                            Text(MarkdownParser.inline(header, enableCellLinks: openURLHandler != nil))
                                 .fontWeight(.semibold)
                         }
                     }
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                         GridRow {
                             ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                Text(MarkdownParser.inline(cell))
+                                Text(MarkdownParser.inline(cell, enableCellLinks: openURLHandler != nil))
                             }
                         }
                     }

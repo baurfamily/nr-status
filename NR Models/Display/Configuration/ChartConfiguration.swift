@@ -111,6 +111,7 @@ struct PieCharConfiguration {
 
 struct BarChartConfiguration {
     var pivotData: Bool = false
+    var isHorizontal: Bool = false
     var otherThreshold: Int = 10
 }
 

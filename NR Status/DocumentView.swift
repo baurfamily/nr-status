@@ -157,6 +157,11 @@ struct DocumentView: View {
                                 document.focusedCellId = nil
                             }
                         },
+                        onRevealCell: { title in
+                            guard document.revealCell(title: title) else { return false }
+                            cellRevealRequest = UUID()
+                            return true
+                        },
                         completionScope: {
                             var scope = document.completionScope(excluding: cell.id)
                             scope.revision += String(describing: profileSettings)
@@ -437,6 +442,7 @@ struct CellView: View {
     let readsFromBelow: Bool
     let onFocus: () -> Void
     let onFinishEditing: () -> Void
+    let onRevealCell: (String) -> Bool
     let completionScope: () -> LuaCompletion.Scope
     let connectionSource: () -> Result<NrqlConnection, Error>
     let onRun: () -> Void
@@ -746,9 +752,21 @@ struct CellView: View {
             } else if let markdownError, interpolates {
                 Text(markdownError).foregroundStyle(.red).textSelection(.enabled)
             } else if !interpolates {
-                MarkdownView(text: text)
+                MarkdownView(text: text, onOpenURL: { url in
+                    if let title = MarkdownCellLink.title(from: url),
+                       onRevealCell(title) {
+                        return .handled
+                    }
+                    return .systemAction
+                })
             } else if let markdownText {
-                MarkdownView(text: markdownText)
+                MarkdownView(text: markdownText, onOpenURL: { url in
+                    if let title = MarkdownCellLink.title(from: url),
+                       onRevealCell(title) {
+                        return .handled
+                    }
+                    return .systemAction
+                })
             } else {
                 ProgressView("Rendering Markdown...")
             }

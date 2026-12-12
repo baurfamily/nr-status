@@ -532,6 +532,32 @@ struct NerdgraphCellTests {
         #expect(document.text == source)
     }
 
+    @Test func revealCellByTitle() {
+        var document = NRQL_EditorDocument(text: """
+            ```cell_config
+            title: Traffic
+            ```
+            ```nrql
+            SELECT count(*) FROM Transaction
+            ```
+
+            ```cell_config
+            title: Errors
+            ```
+            ```nrql
+            SELECT count(*) FROM TransactionError
+            ```
+            """)
+
+        let revealed = document.revealCell(title: "Errors")
+        #expect(revealed)
+        #expect(document.focusedCellId == document.cells[1].id)
+        #expect(!document.cells[1].isCollapsed)
+        let missing = document.revealCell(title: "Missing")
+        #expect(!missing)
+        #expect(document.focusedCellId == document.cells[1].id)
+    }
+
     @Test func jsonAndNoneDisplayModesPreserveLoadedNRQLBindings() throws {
         let container = try JSONDecoder().decode(NrdbResultContainer.self, from: Data("""
             {"nrql":"SELECT 7", "results":[{"count":7,"name":"Foo","values":[1,2]}],
@@ -1897,6 +1923,16 @@ struct MarkdownParserTests {
         </tbody>
         </table>
         """)
+    }
+
+    @Test func markdownCellLinkDestinations() {
+        #expect(MarkdownCellLink.title(fromDestination: "#Traffic") == "Traffic")
+        #expect(MarkdownCellLink.title(fromDestination: "Traffic") == "Traffic")
+        #expect(MarkdownCellLink.title(fromDestination: "https://example.com") == nil)
+
+        let url = MarkdownCellLink.url(title: "Traffic report")
+        #expect(url != nil)
+        #expect(MarkdownCellLink.title(from: url!) == "Traffic report")
     }
 }
 

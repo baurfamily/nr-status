@@ -11,6 +11,22 @@ import AppKit
 @testable import NR_Status
 
 struct CellConfigurationTests {
+    @Test func titleEditsRoundTripWithoutChangingCellCode() {
+        var cell = NrqlCell(text: "// Original title\nSELECT 1")
+        cell.setTitle("Transaction volume")
+
+        #expect(cell.query.title == "Transaction volume")
+        #expect(cell.editorText == "// Original title\nSELECT 1")
+        #expect(cell.configurationText.contains("title: Transaction volume"))
+
+        var reopened = NRQL_EditorDocument(text: cell.text)
+        #expect(reopened.cells[0].query.title == "Transaction volume")
+        #expect(reopened.cells[0].editorText == "// Original title\nSELECT 1")
+
+        reopened.cells[0].setTitle("")
+        #expect(reopened.cells[0].query.title == "Original title")
+    }
+
     @Test func nrqlTimeoutIsOptionalAndSurvivesConfigurationEdits() throws {
         #expect(try NrqlCellSource(code: "SELECT 1").nrqlTimeout() == nil)
         var cell = NrqlCell(text: "```cell_config\ntimeout: 120\n```\n```nrql\nSELECT 1\n```")

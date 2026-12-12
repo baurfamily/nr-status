@@ -107,18 +107,32 @@ struct NrdbTests {
         #expect(container.allFacets == ["a", "b"])
     }
 
-    @Test func ordinaryAndMultiFacetTablesIncludeFacetValues() throws {
-        let single = try container(results: #"[{"facet":"API","count":10},{"facet":"Web","count":20}]"#)
+    @Test func ordinaryAndMultiFacetTablesUseNamedIndividualFacetColumns() throws {
+        let single = try JSONDecoder().decode(NrdbResultContainer.self, from: Data(#"""
+            {"nrql":"SELECT count(*) FROM Transaction FACET appName",
+             "results":[{"facet":"API","appName":"API","count":10},{"facet":"Web","appName":"Web","count":20}],
+             "metadata":{"facets":["appName"],"timeWindow":null}}
+            """#.utf8))
         let singleTable = TableChart(config: ChartConfiguration(resultContainer: single))
-        #expect(singleTable.hasFacetColumn)
-        #expect(singleTable.facetValue(in: single.data[0]) == "API")
-        #expect(singleTable.facetValue(in: single.data[1]) == "Web")
+        #expect(singleTable.facetColumns.map(\.title) == ["appName"])
+        #expect(singleTable.facetValue(at: 0, in: single.data[0]) == "API")
+        #expect(singleTable.widgetHeadings == ["appName", "count"])
+        #expect(singleTable.widgetValues(for: singleTable.rows[0]) == ["API", "10"])
 
-        let multiple = try container(results: #"[{"facet":["app","200"],"count":10},{"facet":["web","500"],"count":20}]"#)
+        let multiple = try JSONDecoder().decode(NrdbResultContainer.self, from: Data(#"""
+            {"nrql":"SELECT count(*) FROM Transaction FACET appName, http.statusCode",
+             "results":[
+               {"facet":["app","200"],"appName":"app","http.statusCode":"200","count":10},
+               {"facet":["web","500"],"appName":"web","http.statusCode":"500","count":20}
+             ],
+             "metadata":{"facets":["appName","http.statusCode"],"timeWindow":null}}
+            """#.utf8))
         let multipleTable = TableChart(config: ChartConfiguration(resultContainer: multiple))
-        #expect(multipleTable.hasFacetColumn)
-        #expect(multipleTable.facetValue(in: multiple.data[0]) == "app, 200")
-        #expect(multipleTable.facetValue(in: multiple.data[1]) == "web, 500")
+        #expect(multipleTable.facetColumns.map(\.title) == ["appName", "http.statusCode"])
+        #expect(multipleTable.facetValue(at: 0, in: multiple.data[0]) == "app")
+        #expect(multipleTable.facetValue(at: 1, in: multiple.data[0]) == "200")
+        #expect(multipleTable.widgetHeadings == ["appName", "http.statusCode", "count"])
+        #expect(multipleTable.widgetValues(for: multipleTable.rows[0]) == ["app", "200", "10"])
     }
 
     @Test func comparisonShiftsPreviousPeriodForward() throws {

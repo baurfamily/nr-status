@@ -135,6 +135,20 @@ struct NrdbTests {
         #expect(multipleTable.widgetValues(for: multipleTable.rows[0]) == ["app", "200", "10"])
     }
 
+    @Test func billboardsKeepMultiFacetLabels() throws {
+        let result = try container(results: """
+            [
+              {"facet":["Checkout","200"],"count":10},
+              {"facet":["Checkout","500"],"count":5},
+              {"facet":["Payments","200"],"count":8}
+            ]
+            """)
+        let chart = BillboardChart(config: ChartConfiguration(resultContainer: result))
+
+        #expect(result.allFacets == ["Checkout, 200", "Checkout, 500", "Payments, 200"])
+        #expect(chart.data.map(\.facet) == ["Checkout, 200", "Checkout, 500", "Payments, 200"])
+    }
+
     @Test func comparisonShiftsPreviousPeriodForward() throws {
         let container = try container(results: """
         [

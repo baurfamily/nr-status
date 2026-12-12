@@ -360,6 +360,20 @@ struct NrdbTests {
         #expect(ChartFormat.parseMetadata("attributes:").attributes == [])
     }
 
+    @Test func automaticChartAvailabilityUpdatesWithEachResult() throws {
+        let query = NrqlQuery(from: "```nrql\nSELECT count(*) TIMESERIES\n```")
+        query.setState(.loaded(try container(results: """
+            [
+              {"beginTimeSeconds":1700000000,"endTimeSeconds":1700000060,"count":2},
+              {"beginTimeSeconds":1700000060,"endTimeSeconds":1700000120,"count":3}
+            ]
+            """)))
+        #expect(ChartAvailability(result: query, kind: .nrql).automaticType == .line)
+
+        query.setState(.loaded(try container(results: #"[{"label":"only","count":1}]"#)))
+        #expect(ChartAvailability(result: query, kind: .nrql).automaticType == .billboard)
+    }
+
     @Test(arguments: ["", "auto", "AUTO", "0", "-1", "2.5", "nan", "infinity", "many", "999999999999999999999"])
     func automaticOrInvalidHeightDoesNotOverrideDefaults(value: String) throws {
         let config = ChartConfiguration(resultContainer: try container(results: #"[{"count":5}]"#))

@@ -11,6 +11,7 @@ struct PreferencesView: View {
     @AppStorage("preferencesTab") private var selectedTab = "accounts"
     @AppStorage(CompletionKeyRouter.returnAcceptsAutocompleteKey) private var returnAcceptsAutocomplete = true
     @AppStorage(CompletionKeyRouter.returnRunsQueryKey) private var returnRunsQuery = true
+    @AppStorage(WorkbookTextSize.key) private var workbookTextSize = WorkbookTextSize.defaultSize
 
     private struct AvailableAccount: Identifiable {
         let id: Int
@@ -45,6 +46,9 @@ struct PreferencesView: View {
             Form {
                 Toggle("Return accepts autocomplete", isOn: $returnAcceptsAutocomplete)
                 Toggle("Return runs query", isOn: $returnRunsQuery)
+                Stepper("Workbook text size: \(Int(workbookTextSize)) pt",
+                        value: $workbookTextSize,
+                        in: WorkbookTextSize.minimumSize...WorkbookTextSize.maximumSize)
                 Text("A visible completion takes priority when Return accepts autocomplete is enabled. Otherwise, Return inserts a new line unless Return runs query is enabled.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Command-Return always runs the query. Shift-Return always inserts a new line. Tab always accepts autocomplete.")

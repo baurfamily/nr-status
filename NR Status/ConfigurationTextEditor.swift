@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ConfigurationTextEditor: NSViewRepresentable {
     @Binding var text: String
+    @Environment(\.workbookTextSize) private var workbookTextSize
     let identifier: String
     var completionScope: (() -> LuaCompletion.Scope)?
     var isExpression = false
@@ -16,7 +17,7 @@ struct ConfigurationTextEditor: NSViewRepresentable {
         let textView = scrollView.documentView as! NSTextView
         textView.isRichText = false
         textView.allowsUndo = true
-        textView.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        textView.font = .monospacedSystemFont(ofSize: workbookTextSize, weight: .regular)
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
@@ -34,6 +35,7 @@ struct ConfigurationTextEditor: NSViewRepresentable {
         context.coordinator.isExpression = isExpression
         guard let textView = scrollView.documentView as? NSTextView else { return }
         textView.setAccessibilityIdentifier(identifier)
+        textView.font = .monospacedSystemFont(ofSize: workbookTextSize, weight: .regular)
         if textView.string != text {
             textView.string = text
         }

@@ -114,7 +114,7 @@ struct NRQL_EditorApp: App {
         .defaultSize(width: 550, height: 400)
         WindowGroup(id: "query-builder") { QueryBuilderView() }
         .commands {
-            CommandGroup(after: .textEditing) {
+            CommandGroup(after: .toolbar) {
                 Button("Increase Workbook Text Size") {
                     workbookTextSize = WorkbookTextSize.increased(workbookTextSize)
                 }

@@ -69,8 +69,7 @@ struct NrdbResultContainer : Decodable {
     }
     
     var allFacets: Set<String> {
-        // does not deal with array facet
-        Set(results.data.compactMap(\.facet))
+        Set(results.data.compactMap(\.facetLabel))
     }
     var minDate: Date? {
         results.data.filter{ $0.comparison == .current }.map{ $0.beginTime ?? .distantPast }.min()
@@ -288,6 +287,7 @@ struct NrdbResults: Decodable {
         // these will be left nil if there are no facets in the data
         var facet: String?
         var facets: [String]?
+        var facetLabel: String? { facet ?? facets?.joined(separator: ", ") }
         
         // this is the dynamic fields, all the stuff specified in the query
         // examples:

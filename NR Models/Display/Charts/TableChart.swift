@@ -17,6 +17,43 @@ struct TableChart : View {
     var resultContainer: NrdbResultContainer {
         config.resultContainer
     }
+
+    struct FacetColumn: Hashable {
+        let index: Int
+        let title: String
+    }
+
+    var facetColumns: [FacetColumn] {
+        let count = resultContainer.data.first.map {
+            $0.facets?.count ?? ($0.facet == nil ? 0 : 1)
+        } ?? 0
+        let names = resultContainer.metadata.facets ?? []
+        return (0..<count).map { index in
+            let title = index < names.count && !names[index].isEmpty
+                ? names[index]
+                : count == 1 ? "Facet" : "Facet \(index + 1)"
+            return FacetColumn(index: index, title: title)
+        }
+    }
+
+    func facetValue(at index: Int, in datum: NrdbResults.Datum) -> String {
+        if let facets = datum.facets {
+            return facets.indices.contains(index) ? facets[index] : ""
+        }
+        return index == 0 ? datum.facet ?? "" : ""
+    }
+
+    private func isFacetEcho(_ field: String) -> Bool {
+        guard !facetColumns.isEmpty else { return false }
+        var matched = false
+        for datum in resultContainer.data {
+            guard let value = datum.stringFields[field] else { continue }
+            let facetValues = datum.facets ?? [datum.facet].compactMap { $0 }
+            guard facetValues.contains(value) else { return false }
+            matched = true
+        }
+        return matched
+    }
     
     func value(for field: String, in datum: NrdbResults.Datum?) -> String {
         guard let datum else { return "" }
@@ -112,7 +149,7 @@ struct TableChart : View {
     }
 
     private var columns: [Column] {
-        resultContainer.fieldNames.flatMap { field in
+        resultContainer.fieldNames.filter { !isFacetEcho($0) }.flatMap { field in
             if resultContainer.isComparable {
                 return [
                     Column(field: field, comparison: .current),
@@ -173,21 +210,19 @@ struct TableChart : View {
         }
     }
 
-    private var widgetHeadings: [String] {
+    var widgetHeadings: [String] {
         (resultContainer.isTimeseries || resultContainer.isEvents ? ["Timestamp"] : [])
-            + (resultContainer.isFaceted || resultContainer.isMultiFaceted ? ["Facet"] : [])
+            + facetColumns.map(\.title)
             + columns.map(\.title)
     }
 
-    private func widgetValues(for row: Row) -> [String] {
+    func widgetValues(for row: Row) -> [String] {
         var values: [String] = []
         if resultContainer.isTimeseries || resultContainer.isEvents {
             values.append(resultContainer.comparisonDate(for: row.datum)
                 .map(TableValueFormatter.dateDisplay) ?? "")
         }
-        if resultContainer.isFaceted || resultContainer.isMultiFaceted {
-            values.append(row.datum.facet ?? row.datum.facets?.joined(separator: ", ") ?? "")
-        }
+        values.append(contentsOf: facetColumns.map { facetValue(at: $0.index, in: row.datum) })
         return values + columns.map { column in
             value(for: column.field, in: column.comparison == .previous ? row.previous : row.current)
         }
@@ -247,9 +282,9 @@ struct TableChart : View {
                     }
                 }
             }
-            if resultContainer.isComparable && (resultContainer.isFaceted || resultContainer.isMultiFaceted) {
-                TableColumn("Facet") { (row: Row) in
-                    Text(row.datum.facet ?? row.datum.facets?.joined(separator: ", ") ?? "")
+            TableColumnForEach(facetColumns, id: \.self) { facet in
+                TableColumn(facet.title) { (row: Row) in
+                    Text(facetValue(at: facet.index, in: row.datum))
                 }
             }
             TableColumnForEach(columns, id: \.self) { column in
@@ -284,7 +319,7 @@ struct TableChart : View {
         .id(resultContainer.fieldNames)
         .id(resultContainer.isComparable)
         .id(resultContainer.isTimeseries || resultContainer.isEvents)
-        .id(resultContainer.isFaceted || resultContainer.isMultiFaceted)
+        .id(facetColumns)
         .onChange(of: sortOrder) { oldValue, newValue in
             guard let old = oldValue.first, let new = newValue.first,
                   old.field == new.field,
@@ -300,10 +335,8 @@ struct TableChart : View {
         let chosen = sortedRows.filter { ids.contains($0.id) }
         guard !chosen.isEmpty else { return }
         let hasTimestamp = resultContainer.isTimeseries || resultContainer.isEvents
-        let hasFacet = resultContainer.isComparable
-            && (resultContainer.isFaceted || resultContainer.isMultiFaceted)
         let header = (hasTimestamp ? ["Timestamp"] : [])
-            + (hasFacet ? ["Facet"] : [])
+            + facetColumns.map(\.title)
             + columns.map(\.title)
         let data = [header] + chosen.map(rowValues)
         NSPasteboard.general.clearContents()
@@ -321,10 +354,7 @@ struct TableChart : View {
         } else {
             prefix = []
         }
-        if resultContainer.isComparable
-            && (resultContainer.isFaceted || resultContainer.isMultiFaceted) {
-            prefix.append(row.datum.facet ?? row.datum.facets?.joined(separator: ", ") ?? "")
-        }
+        prefix.append(contentsOf: facetColumns.map { facetValue(at: $0.index, in: row.datum) })
         return prefix + columns.map {
             value(for: $0.field, in: $0.comparison == .previous ? row.previous : row.current)
         }

@@ -107,6 +107,48 @@ struct NrdbTests {
         #expect(container.allFacets == ["a", "b"])
     }
 
+    @Test func ordinaryAndMultiFacetTablesUseNamedIndividualFacetColumns() throws {
+        let single = try JSONDecoder().decode(NrdbResultContainer.self, from: Data(#"""
+            {"nrql":"SELECT count(*) FROM Transaction FACET appName",
+             "results":[{"facet":"API","appName":"API","count":10},{"facet":"Web","appName":"Web","count":20}],
+             "metadata":{"facets":["appName"],"timeWindow":null}}
+            """#.utf8))
+        let singleTable = TableChart(config: ChartConfiguration(resultContainer: single))
+        #expect(singleTable.facetColumns.map(\.title) == ["appName"])
+        #expect(singleTable.facetValue(at: 0, in: single.data[0]) == "API")
+        #expect(singleTable.widgetHeadings == ["appName", "count"])
+        #expect(singleTable.widgetValues(for: singleTable.rows[0]) == ["API", "10"])
+
+        let multiple = try JSONDecoder().decode(NrdbResultContainer.self, from: Data(#"""
+            {"nrql":"SELECT count(*) FROM Transaction FACET appName, http.statusCode",
+             "results":[
+               {"facet":["app","200"],"appName":"app","http.statusCode":"200","count":10},
+               {"facet":["web","500"],"appName":"web","http.statusCode":"500","count":20}
+             ],
+             "metadata":{"facets":["appName","http.statusCode"],"timeWindow":null}}
+            """#.utf8))
+        let multipleTable = TableChart(config: ChartConfiguration(resultContainer: multiple))
+        #expect(multipleTable.facetColumns.map(\.title) == ["appName", "http.statusCode"])
+        #expect(multipleTable.facetValue(at: 0, in: multiple.data[0]) == "app")
+        #expect(multipleTable.facetValue(at: 1, in: multiple.data[0]) == "200")
+        #expect(multipleTable.widgetHeadings == ["appName", "http.statusCode", "count"])
+        #expect(multipleTable.widgetValues(for: multipleTable.rows[0]) == ["app", "200", "10"])
+    }
+
+    @Test func billboardsKeepMultiFacetLabels() throws {
+        let result = try container(results: """
+            [
+              {"facet":["Checkout","200"],"count":10},
+              {"facet":["Checkout","500"],"count":5},
+              {"facet":["Payments","200"],"count":8}
+            ]
+            """)
+        let chart = BillboardChart(config: ChartConfiguration(resultContainer: result))
+
+        #expect(result.allFacets == ["Checkout, 200", "Checkout, 500", "Payments, 200"])
+        #expect(chart.data.map(\.facet) == ["Checkout, 200", "Checkout, 500", "Payments, 200"])
+    }
+
     @Test func comparisonShiftsPreviousPeriodForward() throws {
         let container = try container(results: """
         [

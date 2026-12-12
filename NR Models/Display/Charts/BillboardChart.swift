@@ -18,12 +18,12 @@ struct BillboardChart: View {
     
     var data: [NrdbResults.MiniDatum] {
         config.resultContainer.results.data.filter {
-            $0.facet == nil || selectedFacets.contains($0.facet!)
+            $0.facetLabel.map(selectedFacets.contains) ?? true
         }.flatMap { datum in
             config.selectedFields.map { field in
                 NrdbResults.MiniDatum(
                     field: field,
-                    facet: datum.facet,
+                    facet: datum.facetLabel,
                     value: datum.numberFields[field] ?? 0
                 )
             }

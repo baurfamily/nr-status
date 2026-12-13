@@ -32,6 +32,66 @@ struct NrdbTests {
     @Test func barCategoryLabelsIncludeWrapOpportunities() {
         #expect(BarChart.wrappedAxisLabel("Controller/Migrate_entities") ==
             "Controller/\u{200B}Migrate_\u{200B}entities")
+        #expect(BarChart.exactValue(1234.5) == "1,234.5")
+    }
+
+    @Test func barFormatAppliesHorizontalOrientation() throws {
+        let faceted = try container(results:
+            #" [{"facet":"API","count":10},{"facet":"Web","count":20}]"#
+        )
+        var config = ChartConfiguration(resultContainer: faceted)
+        ChartFormat.parseMetadata("chart: bar\nattributes: horizontal").apply(to: config)
+        #expect(config.bar.isHorizontal)
+
+        ChartFormat.parseMetadata("chart: bar").apply(to: config)
+        #expect(!config.bar.isHorizontal)
+    }
+
+    @Test(arguments: [
+        ("", BarValuePlacement.endAligned),
+        ("values-adaptive", BarValuePlacement.adaptive),
+        ("values-hidden", BarValuePlacement.hidden),
+        ("unknown-value-placement", BarValuePlacement.endAligned)
+    ])
+    func barValuePlacementParsesItsAttribute(attribute: String, expected: BarValuePlacement) throws {
+        let config = ChartConfiguration(resultContainer: try container(results:
+            #" [{"facet":"API","count":10}]"#
+        ))
+        ChartFormat.parseMetadata(
+            "chart: bar\nattributes: [horizontal\(attribute.isEmpty ? "" : ", \(attribute)")]"
+        ).apply(to: config)
+        #expect(config.bar.valuePlacement == expected)
+    }
+
+    @Test func adaptiveHorizontalValuesKeepOneInsideOutsideThreshold() {
+        let items = [
+            BarChart.HoverItem(id: "large", category: "large", value: 100, field: "count"),
+            BarChart.HoverItem(id: "medium", category: "medium", value: 20, field: "count"),
+            BarChart.HoverItem(id: "small", category: "small", value: 1, field: "count")
+        ]
+
+        let inside = BarChart.adaptiveInsideValueIDs(
+            items, availableWidth: 100, domainMin: 0, domainMax: 100
+        )
+        #expect(inside == ["large"])
+    }
+
+    @Test func horizontalBarRowsKeepLongCategoriesAndValuesTogether() throws {
+        let config = ChartConfiguration(resultContainer: try container(results: """
+            [
+                {"facet":"short","count":3},
+                {"facet":"Controller/Middleware/Rack/ActionDispatch::RoutingError/call","count":12},
+                {"facet":"other","count":-2}
+            ]
+            """))
+
+        let rows = BarChart(config: config).horizontalRows
+        #expect(rows.map(\.id) == [
+            "short",
+            "Controller/Middleware/Rack/ActionDispatch::RoutingError/call",
+            "other"
+        ])
+        #expect(rows.map { $0.items.map(\.value) } == [[3], [12], [-2]])
     }
 
     @Test(arguments: [

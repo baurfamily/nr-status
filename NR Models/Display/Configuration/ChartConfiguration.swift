@@ -111,7 +111,31 @@ struct PieCharConfiguration {
 
 struct BarChartConfiguration {
     var pivotData: Bool = false
+    var isHorizontal: Bool = false
+    var valuePlacement: BarValuePlacement = .endAligned
     var otherThreshold: Int = 10
+}
+
+enum BarValuePlacement: String, CaseIterable, Identifiable {
+    case endAligned
+    case adaptive
+    case hidden
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .endAligned: "End aligned"
+        case .adaptive: "Adaptive"
+        case .hidden: "Hidden"
+        }
+    }
+    var attribute: String? {
+        switch self {
+        case .endAligned: nil
+        case .adaptive: "values-adaptive"
+        case .hidden: "values-hidden"
+        }
+    }
 }
 
 struct ScatterPlotConfig {

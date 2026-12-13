@@ -301,6 +301,12 @@ struct CellConfigurationView: View {
             attributeToggle("Separated", "separated")
         case .bar:
             attributeToggle("Pivot Fields & Facets", "pivot")
+            attributeToggle("Horizontal bars", "horizontal")
+            Picker("Value placement", selection: barValuePlacement) {
+                ForEach(BarValuePlacement.allCases) { placement in
+                    Text(placement.title).tag(placement)
+                }
+            }
         case .plot:
             attributeToggle("Color facets", "color-facets")
             attributeToggle("X log scale", "x-log")
@@ -363,6 +369,25 @@ struct CellConfigurationView: View {
             updated.insert("\(name)(\(value))")
             setAttributes(updated)
         })
+    }
+
+    private var barValuePlacement: Binding<BarValuePlacement> {
+        Binding(
+            get: {
+                if attributes.contains("values-hidden") { return .hidden }
+                if attributes.contains("values-adaptive") { return .adaptive }
+                return .endAligned
+            },
+            set: { placement in
+                var updated = attributes.filter {
+                    $0 != "values-adaptive" && $0 != "values-hidden"
+                }
+                if let attribute = placement.attribute {
+                    updated.insert(attribute)
+                }
+                setAttributes(updated)
+            }
+        )
     }
 
     private func setAttributes(_ attributes: Set<String>) {

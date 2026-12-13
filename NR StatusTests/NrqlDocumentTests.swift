@@ -1591,6 +1591,31 @@ struct NrqlScriptCellTests {
         #expect(document.staleCellIds(profiles: .init()) == [document.cells[1].id])
     }
 
+    @Test func typedDocumentBindingEditsInvalidateConfigReaders() async throws {
+        let document = NRQL_EditorDocument(text: """
+            ---
+            bindings:
+              - name: limit
+                value: 10
+                type: number
+            ---
+
+            ```cell_config
+            var: configured
+            ```
+            ```lua
+            return { rows = { { limit = config.limit } } }
+            ```
+            """)
+        let query = document.cells[1].query
+        await query.getData(defaults: try document.connection.get(), profiles: .init())
+        #expect(query.errorMessage == nil)
+
+        var updated = document
+        try updated.setDocumentBinding(name: "limit", value: "20")
+        #expect(updated.staleCellIds(profiles: .init()) == [updated.cells[1].id])
+    }
+
     @Test(arguments: [true, false])
     func scriptsReadDocumentOverridesOrProfileDefaults(explicitConfig: Bool) async throws {
         let suite = "NR Status Lua config test \(UUID().uuidString)"

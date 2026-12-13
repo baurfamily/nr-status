@@ -52,7 +52,7 @@ struct BindingValueView: View {
     @State private var showsValue = false
 
     var body: some View {
-        if binding.namespace == "config", let variable = binding.variable, let type = variable.type {
+        if binding.namespace == "config", let variable = binding.variable, variable.type != nil {
             DocumentBindingControl(
                 name: binding.name,
                 variable: variable,
@@ -88,70 +88,112 @@ struct BindingValueView: View {
     }
 }
 
-private struct DocumentBindingControl: View {
+struct DocumentBindingControl: View {
     let name: String
     let variable: LuaRuntime.Variable
     let value: JSONValue?
     let onChange: ((String, String) throws -> Void)?
+    @State private var draft: String?
+    @State private var validationError: String?
 
-    private var currentText: String { variable.value ?? "" }
-
-    var body: some View {
-        switch variable.type {
-        case .select:
-            Picker("", selection: Binding(
-                get: { variable.value ?? "" },
-                set: { try? onChange?(name, $0) }
-            )) {
-                ForEach(variable.options?.values ?? [], id: \.self) { option in
-                    Text(option).tag(option)
-                }
-            }
-            .labelsHidden()
-            .frame(maxWidth: 220, alignment: .leading)
-        case .slider:
-            let min = variable.options?.min ?? 0
-            let max = variable.options?.max ?? 1
-            let step = variable.options?.step ?? 1
-            let current = Double(currentText) ?? min
-            Slider(
-                value: Binding(
-                    get: { current },
-                    set: { try? onChange?(name, formatSliderValue($0)) }
-                ),
-                in: min...max,
-                step: step
-            )
-            .frame(width: 220)
-        case .boolean:
-            Toggle("", isOn: Binding(
-                get: { (variable.value ?? "").lowercased() == "true" },
-                set: { try? onChange?(name, $0 ? "true" : "false") }
-            ))
-            .labelsHidden()
-        case .number:
-            TextField("Number", text: Binding(
-                get: { currentText },
-                set: { try? onChange?(name, $0) }
-            ))
-            .textFieldStyle(.roundedBorder)
-            .frame(width: 220)
-        case .text, .array:
-            TextField("Value", text: Binding(
-                get: { currentText },
-                set: { try? onChange?(name, $0) }
-            ), axis: .vertical)
-            .textFieldStyle(.roundedBorder)
-            .lineLimit(1...5)
-            .frame(width: 220)
-        case nil:
-            EmptyView()
+    private var currentText: String {
+        if let literal = variable.value { return literal }
+        guard let value else { return "" }
+        switch value {
+        case .string(let string): return string
+        case .number(let number): return number.description
+        case .bool(let bool): return String(bool)
+        case .array(let values):
+            return values.map {
+                if case .string(let string) = $0 { return string }
+                return (try? $0.encodedText()) ?? ""
+            }.joined(separator: "\n")
+        case .object, .null: return (try? value.encodedText()) ?? ""
         }
     }
 
-    private func formatSliderValue(_ value: Double) -> String {
-        if value.rounded() == value { return String(format: "%.0f", value) }
-        return String(value)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            switch variable.type {
+            case .select:
+                Picker("", selection: Binding(
+                    get: { currentText },
+                    set: { change($0) }
+                )) {
+                    ForEach(variable.options?.values ?? [], id: \.self) { option in
+                        Text(option).tag(option)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: 220, alignment: .leading)
+            case .slider:
+                let min = variable.options?.min ?? 0
+                let max = variable.options?.max ?? 1
+                let step = variable.options?.step ?? 1
+                let current = Double(currentText) ?? min
+                HStack(spacing: 8) {
+                    Slider(
+                        value: Binding(
+                            get: { current },
+                            set: { change(formatSliderValue($0, step: step)) }
+                        ),
+                        in: min...max,
+                        step: step
+                    )
+                    Text(formatSliderValue(current, step: step))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 36, alignment: .trailing)
+                }
+                .frame(width: 220)
+            case .boolean:
+                Toggle("", isOn: Binding(
+                    get: { currentText.lowercased() == "true" },
+                    set: { change($0 ? "true" : "false") }
+                ))
+                .labelsHidden()
+            case .number, .text, .array:
+                TextField(variable.type == .number ? "Number" : "Value", text: Binding(
+                    get: { draft ?? currentText },
+                    set: {
+                        draft = $0
+                        change($0)
+                    }
+                ), axis: variable.type == .number ? .horizontal : .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(1...5)
+                .frame(width: 220)
+            case nil:
+                EmptyView()
+            }
+            if let validationError {
+                Text(validationError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 220, alignment: .leading)
+            }
+        }
+    }
+
+    private func change(_ value: String) {
+        do {
+            try onChange?(name, value)
+            validationError = nil
+            draft = nil
+        } catch {
+            validationError = error.localizedDescription
+        }
+    }
+
+    private func formatSliderValue(_ value: Double, step: Double) -> String {
+        var precision = 0
+        var scaled = abs(step)
+        while precision < 12, abs(scaled.rounded() - scaled) > 0.000_000_001 {
+            scaled *= 10
+            precision += 1
+        }
+        return String(format: "%.\(precision)f", locale: Locale(identifier: "en_US_POSIX"), value)
     }
 }
 

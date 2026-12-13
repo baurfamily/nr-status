@@ -13,7 +13,9 @@ Keep document data, result bindings, and GraphQL request variables distinct:
 | GraphQL request variable | JSON in a `variables` fence | `$name` in the GraphQL operation |
 
 Open [Bindings.nrmd](examples/Bindings.nrmd) for a runnable walkthrough using
-real NerdGraph queries and your configured New Relic access.
+real NerdGraph queries and your configured New Relic access, or
+[ConfigControls.nrmd](examples/ConfigControls.nrmd) for an offline example of
+document binding controls and typed Lua values.
 
 ## Document variables
 
@@ -73,7 +75,8 @@ bindings:
 Supported types are `select`, `slider`, `boolean`, `text`, and `number`. Select
 uses a list of string options. Slider uses numeric `min`, `max`, and `step`
 options. Number and slider values are numeric in Lua, booleans are Lua booleans,
-and text remains text.
+and text remains text. Invalid select, number, boolean, or slider values are
+rejected rather than stored.
 
 For array input, use a text control and set `array: true`:
 
@@ -86,9 +89,9 @@ bindings:
       array: true
 ```
 
-Newlines split array text into Lua string array elements. The workbook's
-Bindings inspector exposes these controls to viewers and updates the document
-configuration value.
+Newlines split array text into Lua string array elements. Typed controls appear
+directly in the document configuration summary and in the workbook's Bindings
+inspector, so viewers can update values without opening the configuration editor.
 
 Bindings are installed in array order; expressions can read earlier `config`
 fields. Names must be unique; `accounts` and `api_key` are reserved.

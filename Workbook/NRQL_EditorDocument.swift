@@ -307,6 +307,7 @@ struct NRQL_EditorDocument: FileDocument {
             throw NrqlConnection.ConfigurationError(message: "No document binding named '\(name)' exists.")
         }
         let previous = bindings[bindingIndex]
+        try previous.validate(value: value)
         bindings[bindingIndex] = .init(
             name: previous.name, value: value,
             type: previous.type, options: previous.options

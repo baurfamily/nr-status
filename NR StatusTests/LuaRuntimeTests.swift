@@ -105,6 +105,22 @@ struct LuaRuntimeTests {
         #expect(output.tableValue?["kind"]?.stringValue == "string")
     }
 
+    @Test func editableBindingsKeepIncompleteDraftsAndSelectorMetadata() throws {
+        let draftText = try LuaRuntime.Variable.updatingBindings([
+            .init(name: "", value: "")
+        ], in: "")
+        #expect(LuaRuntime.Variable.editableBindings(in: draftText) == [.init(name: "", value: "")])
+
+        let selector = LuaRuntime.Variable(
+            name: "window",
+            value: "1 day ago",
+            type: .select,
+            options: .init(values: ["1 day ago", "1 week ago"])
+        )
+        let selectorText = try LuaRuntime.Variable.updatingBindings([selector], in: "")
+        #expect(LuaRuntime.Variable.editableBindings(in: selectorText) == [selector])
+    }
+
     @Test func literalYAMLScalarsBecomeStrings() throws {
         for (scalar, expected) in [("42", "42"), ("true", "true"), ("null", ""), ("\"null\"", "null"), ("\"\"", "")] {
             let config = try NrqlConnection.parseDocumentConfig("bindings: [{name: label, value: \(scalar)}]")
@@ -167,6 +183,27 @@ struct LuaRuntimeTests {
         #expect(value.tableValue?["threshold"]?.numberValue == 0.5)
         #expect(value.tableValue?["enabled"]?.boolValue == true)
         #expect(value.tableValue?["firstName"]?.stringValue == "Checkout")
+    }
+
+    @Test(arguments: [
+        ("number", "not-a-number"),
+        ("boolean", "yes"),
+        ("slider", "2"),
+        ("select", "other")
+    ])
+    func documentSelectorBindingsRejectInvalidValues(_ type: String, _ value: String) {
+        let options = type == "slider"
+            ? "options: {min: 0, max: 1, step: 0.5}"
+            : type == "select" ? "options: [allowed]" : ""
+        #expect(throws: (any Error).self) {
+            try NrqlConnection.parseDocumentConfig("""
+                bindings:
+                  - name: controlled
+                    value: "\(value)"
+                    type: \(type)
+                    \(options)
+                """)
+        }
     }
 
     @Test func sandboxRemovesIOAndLoad() throws {

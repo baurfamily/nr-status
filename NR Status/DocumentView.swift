@@ -203,6 +203,11 @@ struct DocumentView: View {
                             ) else { return }
                             ResultExporter.reveal(configuration: configuration, workbook: sourceURL)
                         },
+                        onDocumentBindingChange: { name, value in
+                            var updated = document
+                            try updated.setDocumentBinding(name: name, value: value)
+                            document = updated
+                        },
                         pendingTitles: document.pendingDependencies(for: cell.id, stale: stale).map(\.query.title),
                         canPerform: { document.canPerform($0, on: cell.id) },
                         onAction: { document.perform($0, on: cell.id) },
@@ -463,6 +468,7 @@ struct CellView: View {
     let onSaveResult: () -> Void
     let onDisableResultExport: () -> Void
     let onRevealResultExport: () -> Void
+    let onDocumentBindingChange: (String, String) throws -> Void
     let pendingTitles: [String]
     let canPerform: (NRQL_EditorDocument.CellAction) -> Bool
     let onAction: (NRQL_EditorDocument.CellAction) -> Void
@@ -500,6 +506,7 @@ struct CellView: View {
     @State private var draft: String?
     @State private var markdownText: String?
     @State private var markdownError: String?
+    @State private var renderedMarkdownSource: String?
     @State private var isEditingTitle = false
     @State private var titleDraft = ""
     @FocusState private var titleFieldFocused: Bool
@@ -622,7 +629,8 @@ struct CellView: View {
             } else if cell.kind == .config && !cell.isCollapsed {
                 DocumentConfigurationSummaryView(
                     text: cell.configurationText,
-                    showsValidationError: !showsChartSettings
+                    showsValidationError: !showsChartSettings,
+                    onBindingChange: onDocumentBindingChange
                 )
             } else if isRenderedMarkdown {
                 renderedMarkdown
@@ -775,7 +783,7 @@ struct CellView: View {
         return Group {
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("Empty Markdown cell. Click to edit.").foregroundStyle(.secondary)
-            } else if let markdownError, interpolates {
+            } else if let markdownError, interpolates, renderedMarkdownSource == text {
                 Text(markdownError).foregroundStyle(.red).textSelection(.enabled)
             } else if !interpolates {
                 MarkdownView(text: text, onOpenURL: { url in
@@ -785,7 +793,7 @@ struct CellView: View {
                     }
                     return .systemAction
                 })
-            } else if let markdownText {
+            } else if let markdownText, renderedMarkdownSource == text {
                 MarkdownView(text: markdownText, onOpenURL: { url in
                     if let title = MarkdownCellLink.title(from: url),
                        onRevealCell(title) {
@@ -798,8 +806,6 @@ struct CellView: View {
             }
         }
         .task(id: text + scope.revision + String(describing: connectionSource())) {
-            markdownText = nil
-            markdownError = nil
             guard interpolates else { return }
             do {
                 let config = try connectionSource().get().effectiveConfiguration(profiles: NerdgraphProfiles.shared.load())
@@ -808,9 +814,12 @@ struct CellView: View {
                 }.value
                 guard !Task.isCancelled else { return }
                 markdownText = expanded
+                markdownError = nil
+                renderedMarkdownSource = text
             } catch {
                 guard !Task.isCancelled else { return }
                 markdownError = error.localizedDescription
+                renderedMarkdownSource = text
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

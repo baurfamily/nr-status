@@ -207,7 +207,8 @@ struct CellConfigurationView: View {
             bindings[index] = .init(
                 name: name ? value : previous.name,
                 expression: name || previous.value != nil ? previous.expression : value,
-                value: !name && previous.value != nil ? value : previous.value
+                value: !name && previous.value != nil ? value : previous.value,
+                type: previous.type, options: previous.options
             )
             setBindings(bindings)
         })
@@ -222,7 +223,8 @@ struct CellConfigurationView: View {
             let previous = bindings[index]
             let content = previous.value ?? previous.expression ?? ""
             bindings[index] = .init(
-                name: previous.name, expression: isExpression ? content : nil, value: isExpression ? nil : content
+                name: previous.name, expression: isExpression ? content : nil, value: isExpression ? nil : content,
+                type: previous.type, options: previous.options
             )
             setBindings(bindings)
         })

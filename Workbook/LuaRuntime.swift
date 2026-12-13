@@ -86,6 +86,12 @@ struct LuaRuntime {
         }
 
         static func parseDocument(_ record: [String: Node]) throws -> Variable {
+            try parseDocument(record, allowingDraft: false)
+        }
+
+        private static func parseDocument(
+            _ record: [String: Node], allowingDraft: Bool
+        ) throws -> Variable {
             let allowed = Set(["name", "value", "expression", "type", "options"])
             guard record.keys.allSatisfy(allowed.contains) else {
                 throw NrqlConnection.ConfigurationError(message: "Binding contains an unsupported field.")
@@ -97,18 +103,21 @@ struct LuaRuntime {
                 }
                 return node.null == nil ? scalar.string : ""
             }
-            let name = try scalar("name")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let rawName = try scalar("name") ?? ""
+            let name = allowingDraft ? rawName : rawName.trimmingCharacters(in: .whitespacesAndNewlines)
             let value = try scalar("value")
-            let expression = try scalar("expression")
+            let rawExpression = try scalar("expression")
+            let expression = allowingDraft ? rawExpression : rawExpression?.trimmingCharacters(in: .whitespacesAndNewlines)
             let rawType = try scalar("type")
             let type = rawType.flatMap(BindingType.init(rawValue:))
             if let rawType, type == nil {
                 throw NrqlConnection.ConfigurationError(message: "Unknown binding type '\(rawType)'.")
             }
-            guard isIdentifier(name) else {
+            guard allowingDraft || isIdentifier(name) else {
                 throw NrqlConnection.ConfigurationError(message: "Binding requires a valid 'name'.")
             }
-            guard (value != nil) != ((expression?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)) else {
+            guard allowingDraft ||
+                    (value != nil) != (expression?.isEmpty == false) else {
                 throw NrqlConnection.ConfigurationError(
                     message: "Binding '\(name)' requires exactly one of 'value' (literal text) or 'expression' (nonempty Lua)."
                 )
@@ -163,14 +172,52 @@ struct LuaRuntime {
             if type == .select, options.values.isEmpty {
                 throw NrqlConnection.ConfigurationError(message: "Select binding '\(name)' requires options.")
             }
-            return Variable(name: name, expression: expression, value: value, type: type, options: type == nil ? nil : options)
+            let variable = Variable(
+                name: name, expression: expression, value: value,
+                type: type, options: type == nil ? nil : options
+            )
+            if let value, !allowingDraft { try variable.validate(value: value) }
+            return variable
+        }
+
+        func validate(value: String) throws {
+            guard let type else { return }
+            let invalid = { (message: String) in
+                NrqlConnection.ConfigurationError(message: "Binding '\(name)': \(message)")
+            }
+            switch type {
+            case .select:
+                guard options?.values.contains(value) == true else {
+                    throw invalid("'\(value)' is not one of the configured options.")
+                }
+            case .slider:
+                guard let number = Double(value), number.isFinite,
+                      let min = options?.min, let max = options?.max, let step = options?.step else {
+                    throw invalid("slider value must be a finite number.")
+                }
+                let increments = (number - min) / step
+                guard number >= min && number <= max,
+                      abs(increments - increments.rounded()) <= 0.000_001 else {
+                    throw invalid("slider value must be between \(min) and \(max) in steps of \(step).")
+                }
+            case .boolean:
+                guard ["true", "false"].contains(value.lowercased()) else {
+                    throw invalid("boolean value must be true or false.")
+                }
+            case .number:
+                guard let number = Double(value), number.isFinite else {
+                    throw invalid("number value must be a finite number.")
+                }
+            case .text, .array:
+                break
+            }
         }
 
         static func editableBindings(in metadata: String) -> [Variable] {
             guard let yaml = try? ConfigurationYAML(metadata),
                   let records = try? yaml.bindingMappings("bindings") else { return [] }
             return records.compactMap { record in
-                try? parseDocument(record)
+                try? parseDocument(record, allowingDraft: true)
             }
         }
 
@@ -289,14 +336,19 @@ struct LuaRuntime {
             do {
                 let value: LuaValue
                 if let literal = variable.value {
+                    try variable.validate(value: literal)
                     switch variable.type {
                     case .number, .slider:
-                        if let number = Double(literal) { value = .number(number) } else { value = .string(literal) }
+                        guard let number = Double(literal) else {
+                            throw NrqlConnection.ConfigurationError(message: "The binding requires a numeric value.")
+                        }
+                        value = .number(number)
                     case .boolean:
                         switch literal.lowercased() {
                         case "true": value = .bool(true)
                         case "false": value = .bool(false)
-                        default: value = .string(literal)
+                        default:
+                            throw NrqlConnection.ConfigurationError(message: "The binding requires a boolean value.")
                         }
                     case .array:
                         value = .array(literal.components(separatedBy: .newlines).filter { !$0.isEmpty }.map(LuaValue.string))

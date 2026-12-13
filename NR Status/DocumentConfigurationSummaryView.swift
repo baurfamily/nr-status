@@ -5,6 +5,7 @@ struct DocumentConfigurationSummary {
         let name: String
         let value: String
         let expression: String?
+        let variable: LuaRuntime.Variable
     }
 
     let author: String?
@@ -33,7 +34,8 @@ struct DocumentConfigurationSummary {
             return Binding(
                 name: variable.name,
                 value: effective.map(Self.displayValue) ?? (variable.expression == nil ? "Not set" : "Unable to evaluate"),
-                expression: variable.expression
+                expression: variable.expression,
+                variable: variable
             )
         }
 
@@ -58,6 +60,7 @@ struct DocumentConfigurationSummary {
 struct DocumentConfigurationSummaryView: View {
     let text: String
     var showsValidationError = true
+    var onBindingChange: ((String, String) throws -> Void)?
 
     private var summary: Result<DocumentConfigurationSummary, Error> {
         Result { try DocumentConfigurationSummary.make(text: text) }
@@ -107,14 +110,23 @@ struct DocumentConfigurationSummaryView: View {
                             GridRow {
                                 Text(binding.name)
                                     .textSelection(.enabled)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(binding.value)
-                                        .textSelection(.enabled)
-                                    if let expression = binding.expression {
-                                        Text(expression)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                if binding.variable.type != nil {
+                                    DocumentBindingControl(
+                                        name: binding.name,
+                                        variable: binding.variable,
+                                        value: jsonValue(for: binding.value, variable: binding.variable),
+                                        onChange: onBindingChange
+                                    )
+                                } else {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(binding.value)
                                             .textSelection(.enabled)
+                                        if let expression = binding.expression {
+                                            Text(expression)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .textSelection(.enabled)
+                                        }
                                     }
                                 }
                             }
@@ -135,5 +147,12 @@ struct DocumentConfigurationSummaryView: View {
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("document-configuration-summary")
+    }
+
+    private func jsonValue(
+        for displayValue: String, variable: LuaRuntime.Variable
+    ) -> JSONValue? {
+        if variable.value != nil { return nil }
+        return .string(displayValue)
     }
 }

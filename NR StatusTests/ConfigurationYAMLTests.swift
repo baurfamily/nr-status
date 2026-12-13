@@ -28,6 +28,35 @@ struct ConfigurationYAMLTests {
         #expect(summary.fields.map(\.key) == ["title", "api-key", "accounts"])
     }
 
+    @Test func documentSummaryRetainsSelectorConfiguration() throws {
+        let summary = try DocumentConfigurationSummary.make(text: """
+            bindings:
+              - name: window
+                value: 1 day ago
+                type: select
+                options: [1 day ago, 1 week ago]
+            """)
+        let binding = try #require(summary.bindings.first)
+        #expect(binding.variable.type == .select)
+        #expect(binding.variable.options?.values == ["1 day ago", "1 week ago"])
+    }
+
+    @Test func documentBindingEditsRejectInvalidSelectorValuesWithoutSaving() throws {
+        var document = NRQL_EditorDocument(text: """
+            ---
+            bindings:
+              - name: limit
+                value: 10
+                type: number
+            ---
+            """)
+
+        #expect(throws: (any Error).self) {
+            try document.setDocumentBinding(name: "limit", value: "not-a-number")
+        }
+        #expect(try document.connection.get().variables.first?.value == "10")
+    }
+
     @Test func frontmatterParsesAndEditsWithoutChangingTheWorkbookBody() throws {
         let body = "# Overview\n\n```lua\nreturn { rows = { { count = 3 } } }\n```"
         var document = NRQL_EditorDocument(text: """
@@ -223,7 +252,7 @@ struct ConfigurationYAMLTests {
 
     @Test func sampleWorkbooksUseStrictYAMLAndOfflineChartsStillRun() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        for filename in ["BusiestApp.nrmd", "ChartSamples.nrmd", "Bindings.nrmd"] {
+        for filename in ["BusiestApp.nrmd", "ChartSamples.nrmd", "Bindings.nrmd", "ConfigControls.nrmd"] {
             let url = root.appendingPathComponent("docs/examples/\(filename)")
             let document = NRQL_EditorDocument(text: try String(contentsOf: url, encoding: .utf8))
             #expect(document.text.hasPrefix("---\n"))
@@ -235,7 +264,7 @@ struct ConfigurationYAMLTests {
                 if cell.kind == .nerdgraph {
                     _ = try NerdgraphCellSource(stored: cell.text).resultBindings()
                 }
-                if filename == "ChartSamples.nrmd" && cell.kind == .lua {
+                if ["ChartSamples.nrmd", "ConfigControls.nrmd"].contains(filename) && cell.kind == .lua {
                     await cell.query.getData()
                     #expect(cell.query.resultContainer != nil)
                 }

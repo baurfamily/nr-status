@@ -107,6 +107,60 @@ struct WorkbookResultCacheTests {
         }
     }
 
+    @Test @MainActor func restoredConfigSnapshotTracksLaterBindingChanges() async throws {
+        try await withTemporarySettings(enabled: true) { _, workbook in
+            var document = NRQL_EditorDocument(text: """
+                ---
+                bindings:
+                  - name: limit
+                    value: 10
+                    type: number
+                ---
+
+                ```lua
+                return { rows = { { limit = config.limit } } }
+                ```
+                """)
+            document.useSourceURL(workbook)
+            await document.runAllQueries().value
+
+            let reopened = NRQL_EditorDocument(text: document.text)
+            let entry = try #require(WorkbookResultCache.entries(
+                for: reopened.cells.enumerated().map {
+                    .init(ordinal: $0.offset, sourceHash: WorkbookResultCache.sourceHash($0.element))
+                },
+                workbook: workbook
+            )[1])
+            try WorkbookResultCache.restore(entry, into: reopened.cells[1].query)
+            #expect(reopened.staleCellIds(profiles: .init()).isEmpty)
+
+            var updated = reopened
+            try updated.setDocumentBinding(name: "limit", value: "20")
+            #expect(updated.staleCellIds(profiles: .init()) == [updated.cells[1].id])
+        }
+    }
+
+    @Test @MainActor func configDependentLegacyCacheIsMarkedStale() throws {
+        let document = NRQL_EditorDocument(text: "```lua\nreturn { rows = { { limit = config.limit } } }\n```")
+        let query = try #require(document.cells.first?.query)
+        let entry = WorkbookResultCache.Entry(
+            schemaVersion: WorkbookResultCache.schemaVersion,
+            ordinal: 0,
+            sourceHash: WorkbookResultCache.sourceHash(document.cells[0]),
+            kind: document.cells[0].kind.rawValue,
+            state: .console([]),
+            executedAt: Date(),
+            appVersion: "test",
+            connection: nil,
+            documentConfig: nil,
+            sqlFilePaths: nil,
+            sqlSourceFiles: nil
+        )
+        try WorkbookResultCache.restore(entry, into: query)
+        #expect(query.resultCacheIsStale)
+        #expect(document.staleCellIds(profiles: .init()) == [document.cells[0].id])
+    }
+
     @Test func editedCellDoesNotRestoreOldSourceHash() async throws {
         try await withTemporarySettings(enabled: true) { _, workbook in
             let cell = NrqlCell(text: "```lua\nreturn { rows = { { count = 1 } } }\n```")

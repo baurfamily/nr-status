@@ -24,18 +24,18 @@ struct LuaRuntime {
         var value: LuaValue
     }
 
-    struct Variable: Equatable, Sendable {
+    struct Variable: Codable, Equatable, Sendable {
         let name: String
         let expression: String?
         let value: String?
         let type: BindingType?
         let options: BindingOptions?
 
-        enum BindingType: String, Equatable, Sendable {
+        enum BindingType: String, Codable, Equatable, Sendable {
             case select, slider, boolean, text, number, array
         }
 
-        struct BindingOptions: Equatable, Sendable {
+        struct BindingOptions: Codable, Equatable, Sendable {
             var values: [String] = []
             var min: Double?
             var max: Double?

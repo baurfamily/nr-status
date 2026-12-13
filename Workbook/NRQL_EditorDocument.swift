@@ -486,6 +486,9 @@ struct NRQL_EditorDocument: FileDocument {
     func staleCellIds(profiles: NerdgraphProfiles.Settings) -> Set<NrqlCell.ID> {
         var invalidated = Set<NrqlCell.ID>()
         for cell in cells {
+            if cell.query.resultCacheIsStale {
+                invalidated.insert(cell.id)
+            }
             if cell.kind == .nerdgraph, cell.query.hasResult, cell.query.executedNrql != nil {
                 do {
                     if let bindings = cell.query.executedBindings,

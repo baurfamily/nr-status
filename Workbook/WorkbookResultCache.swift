@@ -48,6 +48,7 @@ enum WorkbookResultCache {
         var executedAt: Date
         var appVersion: String
         var connection: NrqlConnection.Snapshot?
+        var documentConfig: NrqlConnection?
         var sqlFilePaths: [String]?
         var sqlSourceFiles: [SourceFile]?
     }
@@ -151,6 +152,7 @@ enum WorkbookResultCache {
             executedAt: executedAt,
             appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
             connection: cell.query.loadedConnection,
+            documentConfig: cell.query.loadedDocumentConfig,
             sqlFilePaths: cell.kind == .sql ? sqlFileReferences(in: cell.query.nrql) : nil,
             sqlSourceFiles: nil
         )
@@ -264,6 +266,7 @@ enum WorkbookResultCache {
 
     @MainActor static func restore(_ entry: Entry, into query: NrqlQuery) throws {
         let cacheIsStale = entry.sqlSourceFiles?.contains(where: { !$0.isCurrent }) == true
+            || query.readsDocumentConfig && entry.documentConfig == nil
         switch entry.state {
         case .tabular(let value):
             let container = try JSONDecoder().decode(
@@ -271,12 +274,14 @@ enum WorkbookResultCache {
             )
             query.setState(
                 .loaded(container), connection: entry.connection,
+                documentConfig: entry.documentConfig,
                 cachedAt: entry.executedAt, cacheIsStale: cacheIsStale
             )
         case .sqlColumnar(let value):
             query.setState(
                 .sqlLoaded(SQLResult(value: value)),
-                connection: entry.connection, cachedAt: entry.executedAt,
+                connection: entry.connection, documentConfig: entry.documentConfig,
+                cachedAt: entry.executedAt,
                 cacheIsStale: cacheIsStale
             )
         case .json(let value, let cachedBindings):
@@ -291,12 +296,14 @@ enum WorkbookResultCache {
             }
             query.setState(
                 .jsonLoaded(value), connection: entry.connection,
+                documentConfig: entry.documentConfig,
                 bindings: bindings, bindingResults: inspected, cachedAt: entry.executedAt,
                 cacheIsStale: cacheIsStale
             )
         case .console(let output):
             query.setState(
                 .consoleLoaded, connection: entry.connection,
+                documentConfig: entry.documentConfig,
                 printedOutput: output, cachedAt: entry.executedAt,
                 cacheIsStale: cacheIsStale
             )

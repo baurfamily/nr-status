@@ -10,7 +10,7 @@ bindings:
   - 3 days ago
   - 1 week ago
 - name: minimum_seconds
-  value: 1.3
+  value: 1.4
   type: slider
   options:
     min: 0

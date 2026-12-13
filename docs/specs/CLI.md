@@ -265,6 +265,7 @@ Installation:
 
 - offers writable directories already present in the current user's `PATH`,
   plus `~/.local/bin`;
+- offers **Choose…** to add another writable directory to the list;
 - defaults to `~/.local/bin`;
 - creates `~/.local/bin` when selected and writes a symlink named `nrstatus`
   pointing into the current app bundle;

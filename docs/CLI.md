@@ -6,8 +6,10 @@ workbooks without opening a window.
 ## Install
 
 Open **Settings > Command Line**, choose a writable directory, and select
-**Install Command Line Tool**. The default is `~/.local/bin`. If that directory
-is not already in `PATH`, add it in your shell configuration.
+**Install Command Line Tool**. The list includes writable locations from the
+app's `PATH` plus `~/.local/bin`; **Choose…** can select any other writable
+directory. If that directory is not already in `PATH`, add it in your shell
+configuration.
 
 The installed command is a symlink into the current NR Status app. Moving or
 updating the app can be repaired from the same Settings pane.

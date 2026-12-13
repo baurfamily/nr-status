@@ -135,10 +135,13 @@ struct CLIInstallationPreferencesView: View {
             }
 
             Section("Install in PATH") {
-                Picker("Directory", selection: $selectedDirectory) {
-                    ForEach(directories, id: \.self) { directory in
-                        Text(directory.path).tag(directory)
+                HStack {
+                    Picker("Directory", selection: $selectedDirectory) {
+                        ForEach(directories, id: \.self) { directory in
+                            Text(directory.path).tag(directory)
+                        }
                     }
+                    Button("Choose…") { chooseDirectory() }
                 }
                 Text(pathNote)
                     .font(.caption)
@@ -222,6 +225,24 @@ struct CLIInstallationPreferencesView: View {
             status = error.localizedDescription
             isError = true
         }
+    }
+
+    private func chooseDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose Install Directory"
+        panel.directoryURL = selectedDirectory
+        guard panel.runModal() == .OK, let directory = panel.url?.standardizedFileURL else {
+            return
+        }
+        if !directories.contains(directory) {
+            directories.append(directory)
+            directories.sort { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        }
+        selectedDirectory = directory
     }
 
     private func uninstall() {

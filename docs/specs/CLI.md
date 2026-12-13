@@ -136,10 +136,13 @@ cache serializer, and runtimes as the app.
    existing app settings.
 4. Honors each successful cell's configured recurring export when authorization
    already exists.
-5. Writes one human-readable summary row per runnable cell to stdout.
+5. Writes one spaced, multi-line summary card per runnable cell to stdout.
 
-The summary shows ordinal, title, final state, result shape/count, duration,
-cache status, and recurring-export status. The result summary is type-specific:
+The summary starts with the workbook path and overall timing, then shows ordinal,
+title, final state, result shape/count, duration, cache status, and
+recurring-export status for each cell. Success and failure states use color when
+stdout is an interactive terminal; redirected output and `NO_COLOR` environments
+remain plain text. The result summary is type-specific:
 
 - tabular/SQL results: row count, column count, and serialized byte count;
 - JSON: a top-level shape plus serialized byte count;

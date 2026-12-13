@@ -31,10 +31,11 @@ nrstatus workbook run report.nrmd
 nrstatus workbook run report.nrmd --json
 ```
 
-Run All writes a summary row for each runnable cell to stdout. The summary
-includes state, row/column/line counts, serialized bytes, duration, cache
-outcome, and recurring-export status. `--json` returns that summary as one JSON
-object.
+Run All writes a spaced, multi-line summary card for each runnable cell to
+stdout. The summary includes state, row/column/line counts, serialized bytes,
+duration, cache outcome, and recurring-export status. Interactive terminals use
+color; redirected output stays plain text. `--json` returns that summary as one
+JSON object.
 
 Configured recurring exports run only when the app has already authorized the
 destination. The CLI never opens an authorization dialog. Use

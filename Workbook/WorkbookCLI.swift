@@ -1,5 +1,6 @@
 #if !WORKBOOK_WIDGET
 import AppKit
+import Darwin
 import Foundation
 
 enum WorkbookCLI {
@@ -279,26 +280,7 @@ enum WorkbookCLI {
         if options.jsonSummary {
             writeOutput(try encodedJSON(summary))
         } else {
-            let lines = cells.map { cell in
-                let metrics = [
-                    cell.shape,
-                    cell.rows.map { "\($0) rows" },
-                    cell.columns.map { "\($0) columns" },
-                    cell.lines.map { "\($0) lines" },
-                    cell.bytes.map { "\($0) bytes" },
-                ].compactMap { $0 }.joined(separator: ", ")
-                let detail = metrics.isEmpty ? (cell.error ?? cell.state) : metrics
-                return String(
-                    format: "%d\t%@\t%@\t%@\tcache=%@\texport=%@",
-                    cell.ordinal,
-                    cell.title as NSString,
-                    cell.state as NSString,
-                    detail as NSString,
-                    cell.cache as NSString,
-                    cell.resultExport as NSString
-                )
-            }
-            writeOutput(Data((lines.joined(separator: "\n") + (lines.isEmpty ? "" : "\n")).utf8))
+            writeOutput(Data(humanRunSummary(summary).utf8))
         }
         return status
     }
@@ -590,6 +572,69 @@ enum WorkbookCLI {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(value) + Data([0x0A])
+    }
+
+    private static func humanRunSummary(_ summary: RunSummary) -> String {
+        let color = terminalSupportsColor
+        let bold = color ? "\u{1B}[1m" : ""
+        let dim = color ? "\u{1B}[2m" : ""
+        let cyan = color ? "\u{1B}[36m" : ""
+        let reset = color ? "\u{1B}[0m" : ""
+        let failed = summary.cells.filter { $0.state == "failed" }.count
+        let elapsed = summary.finishedAt.timeIntervalSince(summary.startedAt)
+        var lines = [
+            "\(bold)Workbook\(reset)  \(summary.workbook)",
+            "\(bold)Run\(reset)       \(summary.cells.count) cells  ·  "
+                + "\(failed) failed  ·  \(formattedDuration(elapsed))",
+            "",
+        ]
+        for cell in summary.cells {
+            let stateColor = color
+                ? (cell.state == "success" ? "\u{1B}[32m" : "\u{1B}[31m")
+                : ""
+            lines.append(
+                "\(stateColor)\(cell.state.uppercased())\(reset)  "
+                    + "\(bold)\(cyan)[\(cell.ordinal)] \(cell.title)\(reset)"
+            )
+            if let duration = cell.duration {
+                lines.append("  \(dim)Duration\(reset)  \(formattedDuration(duration))")
+            }
+            if let detail = resultDetail(for: cell) {
+                lines.append("  \(dim)Result\(reset)    \(detail)")
+            }
+            lines.append("  \(dim)Cache\(reset)     \(cell.cache)")
+            lines.append("  \(dim)Export\(reset)    \(cell.resultExport)")
+            if let error = cell.error {
+                lines.append("  \(dim)Error\(reset)     \(stateColor)\(error)\(reset)")
+            }
+            lines.append("")
+        }
+        return lines.joined(separator: "\n") + (lines.isEmpty ? "" : "\n")
+    }
+
+    private static var terminalSupportsColor: Bool {
+        guard ProcessInfo.processInfo.environment["NO_COLOR"] == nil,
+              ProcessInfo.processInfo.environment["TERM"]?.lowercased() != "dumb"
+        else { return false }
+        return isatty(FileHandle.standardOutput.fileDescriptor) == 1
+    }
+
+    private static func formattedDuration(_ value: TimeInterval) -> String {
+        if value < 1 {
+            return "\(Int((value * 1000).rounded())) ms"
+        }
+        return String(format: "%.2f s", value)
+    }
+
+    private static func resultDetail(for cell: CellRunSummary) -> String? {
+        let values = [
+            cell.shape,
+            cell.rows.map { "\($0) \($0 == 1 ? "row" : "rows")" },
+            cell.columns.map { "\($0) \($0 == 1 ? "column" : "columns")" },
+            cell.lines.map { "\($0) \($0 == 1 ? "line" : "lines")" },
+            cell.bytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .memory) },
+        ].compactMap { $0 }
+        return values.isEmpty ? nil : values.joined(separator: " · ")
     }
 
     static func writeOutput(_ data: Data) {

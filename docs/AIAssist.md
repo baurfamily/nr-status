@@ -191,7 +191,10 @@ fences must be closed before applying a draft.
 **Generate sends your request and the entire current workbook source** to your
 command and whatever AI service it uses. This includes literal document
 bindings, account IDs, comments, and anything sensitive you typed into source.
-Cached query results and API key secrets from Keychain are not included.
+Cached execution error messages and their timestamps are also included when
+they are available, so the model can diagnose failed cells without you copying
+and pasting the message. Cached result data and API key secrets from Keychain
+are not included.
 The app does not fetch data or run cells to prepare the prompt.
 
 Prompts and output use private temporary files, removed when the command

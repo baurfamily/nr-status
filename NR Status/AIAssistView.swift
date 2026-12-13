@@ -99,7 +99,7 @@ struct AIAssistSheet: View {
                     .border(.secondary.opacity(0.3))
                     .accessibilityIdentifier("ai-assist-response")
             }
-            Text("Your request and workbook source (including literal bindings) are shared with the configured command and its AI service. No cached results or Keychain secrets are sent.")
+            Text("Your request and workbook source (including literal bindings and cached execution errors) are shared with the configured command and its AI service. No cached result data or Keychain secrets are sent.")
                 .font(.caption).foregroundStyle(.secondary)
             if let errorMessage {
                 ScrollView {

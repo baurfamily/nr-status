@@ -462,7 +462,7 @@ struct NrdbTests {
         #expect(ChartFormat.parseMetadata("attributes:").attributes == [])
     }
 
-    @Test func automaticChartAvailabilityUpdatesWithEachResult() throws {
+    @MainActor @Test func automaticChartAvailabilityUpdatesWithEachResult() throws {
         let query = NrqlQuery(from: "```nrql\nSELECT count(*) TIMESERIES\n```")
         query.setState(.loaded(try container(results: """
             [

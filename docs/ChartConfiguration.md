@@ -69,7 +69,7 @@ GraphQL displays JSON, bindings, or hidden output rather than these charts.
 | Chart | Tokens | Defaults when `attributes` is omitted |
 |---|---|---|
 | `line` | `stacked`, `smoothed`, `lines`, `points` | Smoothed lines; no stacking or points |
-| `bar` | `pivot` | No pivot |
+| `bar` | `horizontal`, `pivot`, `values-adaptive`, `values-hidden` | Vertical bars; values end-aligned |
 | `pie` | `donut`, `separated` | Donut with separated segments |
 | `plot` | `color-facets`, `x-log`, `y-log`, `x(field)`, `y(field)`, `color(field)`, `size(field)` | Facet colors; linear axes; automatic fields |
 | `billboard` | `gauge`, `max(number)`, `style(styleName)` | Values without gauges; gauge maximum 100 and linear style |
@@ -83,6 +83,11 @@ Scatter field names are used as written, so match their case to result fields.
 Use numeric fields for axes and sizes. Gauge maximum must be finite and positive.
 Supported gauge style names are `linear`, `compactLinear`, `linearCapacity`,
 `circular`, and `circularCapacity`.
+
+Bar values are shown by default at a consistent chart edge: to the right of
+each horizontal title or above each vertical bar. `values-adaptive` places a
+value inside a bar when it fits, then uses one threshold so all shorter bars
+place their values outside. `values-hidden` hides values until hover.
 
 ```text
 chart: plot

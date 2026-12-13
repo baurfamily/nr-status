@@ -47,6 +47,35 @@ struct NrdbTests {
         #expect(!config.bar.isHorizontal)
     }
 
+    @Test(arguments: [
+        ("", BarValuePlacement.endAligned),
+        ("values-adaptive", BarValuePlacement.adaptive),
+        ("values-hidden", BarValuePlacement.hidden),
+        ("unknown-value-placement", BarValuePlacement.endAligned)
+    ])
+    func barValuePlacementParsesItsAttribute(attribute: String, expected: BarValuePlacement) throws {
+        let config = ChartConfiguration(resultContainer: try container(results:
+            #" [{"facet":"API","count":10}]"#
+        ))
+        ChartFormat.parseMetadata(
+            "chart: bar\nattributes: [horizontal\(attribute.isEmpty ? "" : ", \(attribute)")]"
+        ).apply(to: config)
+        #expect(config.bar.valuePlacement == expected)
+    }
+
+    @Test func adaptiveHorizontalValuesKeepOneInsideOutsideThreshold() {
+        let items = [
+            BarChart.HoverItem(id: "large", category: "large", value: 100, field: "count"),
+            BarChart.HoverItem(id: "medium", category: "medium", value: 20, field: "count"),
+            BarChart.HoverItem(id: "small", category: "small", value: 1, field: "count")
+        ]
+
+        let inside = BarChart.adaptiveInsideValueIDs(
+            items, availableWidth: 100, domainMin: 0, domainMax: 100
+        )
+        #expect(inside == ["large"])
+    }
+
     @Test func horizontalBarRowsKeepLongCategoriesAndValuesTogether() throws {
         let config = ChartConfiguration(resultContainer: try container(results: """
             [

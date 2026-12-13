@@ -7,6 +7,7 @@
 
 import SwiftUI
 import Charts
+import CoreText
 
 private struct BarFacetLabelModifier: ViewModifier {
     let label: String?
@@ -150,6 +151,43 @@ struct BarChart: View {
         value.formatted(.number)
     }
 
+    static func valueLabelWidth(_ value: Double) -> CGFloat {
+        let text = exactValue(value)
+        let font = CTFontCreateWithName("Helvetica" as CFString, 13, nil)
+        let attributes: [NSAttributedString.Key: Any] = [kCTFontAttributeName as NSAttributedString.Key: font]
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+        return ceil(CTLineGetTypographicBounds(line, nil, nil, nil))
+    }
+
+    static func adaptiveInsideValueIDs(
+        _ items: [HoverItem], availableWidth: CGFloat, domainMin: Double, domainMax: Double
+    ) -> Set<String> {
+        let range = max(1, domainMax - domainMin)
+        var inside: Set<String> = []
+        for item in items.sorted(by: { abs($0.value) > abs($1.value) }) {
+            let barWidth = availableWidth * abs(item.value) / range
+            let requiredWidth = valueLabelWidth(item.value) + 12
+            guard item.value != 0, barWidth >= requiredWidth else { break }
+            inside.insert(item.id)
+        }
+        return inside
+    }
+
+    func adaptiveInsideMinimumValue(availableHeight: CGFloat) -> Double? {
+        let values = hoverItems.map(\.value)
+        let domainMin = min(0, values.min() ?? 0)
+        let domainMax = max(0, values.max() ?? 0)
+        let range = max(1, domainMax - domainMin)
+        let plotHeight = max(0, availableHeight - 48)
+        var minimumInsideValue: Double?
+        for value in values.map(abs).sorted(by: >) {
+            let barHeight = plotHeight * value / range
+            guard value > 0, barHeight >= 28 else { break }
+            minimumInsideValue = value
+        }
+        return minimumInsideValue
+    }
+
     var categoryAxisValues: [String] {
         guard !resultContainer.isTimeseries else { return [] }
         var seen = Set<String>()
@@ -207,7 +245,9 @@ struct BarChart: View {
     }
 
     @ChartContentBuilder
-    func timeseriesBar(for field: String, in datum: NrdbResults.Datum) -> some ChartContent {
+    func timeseriesBar(
+        for field: String, in datum: NrdbResults.Datum, availableHeight: CGFloat
+    ) -> some ChartContent {
         let series = seriesNames(for: field, in: datum)
         let bar = isHorizontal
             ? BarMark(
@@ -221,17 +261,73 @@ struct BarChart: View {
         let styledBar = bar.foregroundStyle(by: .value(series.0, series.1))
 
         if resultContainer.isComparable {
-            styledBar.position(by: .value("Comparison", datum.comparison.rawValue))
+            valueLabeled(
+                styledBar.position(by: .value("Comparison", datum.comparison.rawValue)),
+                value: datum.numberFields[field] ?? 0,
+                description: "\(series.1), \(field), \(Self.exactValue(datum.numberFields[field] ?? 0))",
+                availableHeight: availableHeight
+            )
         } else {
-            styledBar
+            valueLabeled(
+                styledBar,
+                value: datum.numberFields[field] ?? 0,
+                description: "\(series.1), \(field), \(Self.exactValue(datum.numberFields[field] ?? 0))",
+                availableHeight: availableHeight
+            )
+        }
+    }
+
+    @ChartContentBuilder
+    func valueLabeled<Content: ChartContent>(
+        _ content: Content, value: Double, description: String, availableHeight: CGFloat
+    ) -> some ChartContent {
+        let accessibleContent = content.accessibilityLabel(description)
+        switch config.bar.valuePlacement {
+        case .hidden:
+            accessibleContent
+        case .endAligned:
+            let position: AnnotationPosition = isHorizontal
+                ? (value >= 0 ? .trailing : .leading)
+                : (value >= 0 ? .top : .bottom)
+            accessibleContent.annotation(position: position, spacing: 4) {
+                Text(Self.exactValue(value))
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .accessibilityHidden(true)
+            }
+        case .adaptive:
+            if let minimum = adaptiveInsideMinimumValue(availableHeight: availableHeight),
+               abs(value) >= minimum {
+                accessibleContent.annotation(position: .overlay) { context in
+                    Text(Self.exactValue(value))
+                        .font(.caption)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 3))
+                        .offset(y: value >= 0
+                            ? -context.targetSize.height / 2 + 10
+                            : context.targetSize.height / 2 - 10)
+                        .accessibilityHidden(true)
+                }
+            } else {
+                let position: AnnotationPosition = isHorizontal
+                    ? (value >= 0 ? .trailing : .leading)
+                    : (value >= 0 ? .top : .bottom)
+                accessibleContent.annotation(position: position, spacing: 4) {
+                    Text(Self.exactValue(value))
+                        .font(.caption)
+                        .foregroundStyle(.primary)
+                        .accessibilityHidden(true)
+                }
+            }
         }
     }
     
-    private var chart: some View {
+    private func chart(availableHeight: CGFloat) -> some View {
         Chart(filteredData) { datum in
             if datum.isTimeseries {
                 ForEach(selectedFields, id: \.self) { fieldName in
-                    timeseriesBar(for: fieldName, in: datum)
+                    timeseriesBar(for: fieldName, in: datum, availableHeight: availableHeight)
                 }
             } else if switchFieldsAndFacets {
                 ForEach(selectedFields, id:\.self) { fieldName in
@@ -246,7 +342,12 @@ struct BarChart: View {
                                     x: .value("Field", fieldName),
                                     y: .value(facet, datum.numberFields[fieldName] ?? 0)
                                 )
-                            bar.foregroundStyle(by: .value(Text(verbatim: facet), facet))
+                            valueLabeled(
+                                bar.foregroundStyle(by: .value(Text(verbatim: facet), facet)),
+                                value: datum.numberFields[fieldName] ?? 0,
+                                description: "\(facet), \(fieldName), \(Self.exactValue(datum.numberFields[fieldName] ?? 0))",
+                                availableHeight: availableHeight
+                            )
                         }
                     }
                 }
@@ -262,8 +363,12 @@ struct BarChart: View {
                                 x: .value("Facet", facet),
                                 y: .value(fieldName, datum.numberFields[fieldName] ?? 0)
                             )
-                        bar
-                            .foregroundStyle(by: .value(Text(verbatim: facet), facet))
+                        valueLabeled(
+                            bar.foregroundStyle(by: .value(Text(verbatim: facet), facet)),
+                            value: datum.numberFields[fieldName] ?? 0,
+                            description: "\(facet), \(fieldName), \(Self.exactValue(datum.numberFields[fieldName] ?? 0))",
+                            availableHeight: availableHeight
+                        )
                     } else if resultContainer.isMultiFaceted, let facets = datum.facets, facets.count >= 2 {
                         let bar = isHorizontal
                             ? BarMark(
@@ -274,8 +379,12 @@ struct BarChart: View {
                                 x: .value("Facet", facets[1]),
                                 y: .value(fieldName, datum.numberFields[fieldName] ?? 0)
                             )
-                        bar
-                            .foregroundStyle(by: .value("Facet", facets[0]))
+                        valueLabeled(
+                            bar.foregroundStyle(by: .value("Facet", facets[0])),
+                            value: datum.numberFields[fieldName] ?? 0,
+                            description: "\(facets[1]), \(facets[0]), \(Self.exactValue(datum.numberFields[fieldName] ?? 0))",
+                            availableHeight: availableHeight
+                        )
                     }
                 }
             }
@@ -296,51 +405,90 @@ struct BarChart: View {
         let domainRange = domainMax - domainMin
         let range = domainRange == 0 ? 1 : domainRange
         let zeroPosition = (0 - domainMin) / range
+        let allItems = horizontalRows.flatMap(\.items)
+        let maximumLabelWidth = allItems.map { Self.valueLabelWidth($0.value) }.max() ?? 0
         let palette: [Color] = [
             .blue, .green, .orange, .purple, .red,
             .cyan, .yellow, .indigo, .mint, .brown
         ]
 
-        return VStack(alignment: .leading, spacing: 8) {
-            if let label = generalFacetLabel {
-                Text(label)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+        return GeometryReader { geometry in
+            let outsideLabelSpace = config.bar.valuePlacement == .adaptive
+                ? maximumLabelWidth + 16
+                : 0
+            let plotWidth = max(1, geometry.size.width - outsideLabelSpace)
+            let insideValueIDs = Self.adaptiveInsideValueIDs(
+                allItems,
+                availableWidth: plotWidth,
+                domainMin: domainMin,
+                domainMax: domainMax
+            )
 
-            ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(Array(horizontalRows.enumerated()), id: \.element.id) { rowIndex, row in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(Self.wrappedAxisLabel(row.id))
-                                .font(.body)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                if let label = generalFacetLabel {
+                    Text(label)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
-                            ForEach(row.items) { item in
-                                GeometryReader { geometry in
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        ForEach(Array(horizontalRows.enumerated()), id: \.element.id) { rowIndex, row in
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(Self.wrappedAxisLabel(row.id))
+                                        .font(.body)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .accessibilityHidden(true)
+                                    Spacer(minLength: 12)
+                                    if config.bar.valuePlacement == .endAligned {
+                                        Text(row.items.map { Self.exactValue($0.value) }.joined(separator: ", "))
+                                            .font(.system(size: 13, weight: .medium, design: .monospaced))
+                                            .multilineTextAlignment(.trailing)
+                                            .fixedSize()
+                                            .accessibilityHidden(true)
+                                    }
+                                }
+
+                                ForEach(row.items) { item in
                                     let start = min(zeroPosition, zeroPosition + item.value / range)
                                     let width = abs(item.value / range)
                                     ZStack(alignment: .leading) {
                                         RoundedRectangle(cornerRadius: 3)
-                                            .fill(.quaternary)
-                                        RoundedRectangle(cornerRadius: 3)
                                             .fill(palette[rowIndex % palette.count])
-                                            .frame(width: geometry.size.width * width)
-                                            .offset(x: geometry.size.width * start)
+                                            .frame(width: max(1, plotWidth * width))
+                                            .offset(x: plotWidth * start)
                                     }
+                                    .frame(width: plotWidth, height: 14, alignment: .leading)
                                     .contentShape(Rectangle())
                                     .overlay(alignment: .leading) {
+                                        if config.bar.valuePlacement == .adaptive {
+                                            Text(Self.exactValue(item.value))
+                                                .font(.system(size: 13, weight: .medium, design: .monospaced))
+                                                .foregroundStyle(insideValueIDs.contains(item.id)
+                                                    ? horizontalValueColor(for: rowIndex)
+                                                    : .primary)
+                                                .fixedSize()
+                                                .offset(x: insideValueIDs.contains(item.id)
+                                                    ? plotWidth * start + 6
+                                                    : plotWidth * (start + width) + 6)
+                                                .accessibilityHidden(true)
+                                        }
                                         if hoverItem?.id == item.id {
                                             Text(Self.exactValue(item.value))
                                                 .font(.caption)
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 3)
                                                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
-                                                .offset(x: max(0, min(
-                                                    geometry.size.width - 52,
-                                                    geometry.size.width * start + 4
-                                                )))
+                                                .offset(
+                                                    x: max(0, min(
+                                                        plotWidth - 52,
+                                                        plotWidth * start + 4
+                                                    )),
+                                                    y: -14
+                                                )
+                                                .accessibilityHidden(true)
                                         }
                                     }
                                     .onContinuousHover { phase in
@@ -351,27 +499,35 @@ struct BarChart: View {
                                             hoverItem = nil
                                         }
                                     }
+                                    .accessibilityLabel("\(row.id), \(item.field), \(Self.exactValue(item.value))")
                                 }
-                                .frame(height: 14)
                             }
                         }
                     }
                 }
-            }
 
-            HStack {
-                Text(Self.exactValue(domainMin))
-                Spacer()
-                if domainMin < 0, domainMax > 0 {
-                    Text("0")
+                HStack {
+                    Text(Self.exactValue(domainMin))
                     Spacer()
+                    if domainMin < 0, domainMax > 0 {
+                        Text("0")
+                        Spacer()
+                    }
+                    Text(Self.exactValue(domainMax))
                 }
-                Text(Self.exactValue(domainMax))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .frame(width: plotWidth)
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func horizontalValueColor(for rowIndex: Int) -> Color {
+        switch rowIndex % 10 {
+        case 1, 2, 5, 6, 8, 9: .black
+        default: .white
+        }
     }
 
     var body: some View {
@@ -384,55 +540,57 @@ struct BarChart: View {
 
     @ViewBuilder
     private var standardChart: some View {
-        let overlaid = chart
-        .chartOverlay { proxy in
-            GeometryReader { geometry in
-                ZStack(alignment: .topLeading) {
-                    Rectangle()
-                        .fill(.clear)
-                        .contentShape(Rectangle())
-                        .onContinuousHover { phase in
-                            switch phase {
-                            case .active(let location):
-                                hoverLocation = location
-                                hoverItem = nearestHoverItem(
-                                    at: location,
-                                    proxy: proxy
-                                )
-                            case .ended:
-                                hoverItem = nil
-                                hoverLocation = nil
+        GeometryReader { chartGeometry in
+            let overlaid = chart(availableHeight: chartGeometry.size.height)
+                .chartOverlay { proxy in
+                    GeometryReader { geometry in
+                        ZStack(alignment: .topLeading) {
+                            Rectangle()
+                                .fill(.clear)
+                                .contentShape(Rectangle())
+                                .onContinuousHover { phase in
+                                    switch phase {
+                                    case .active(let location):
+                                        hoverLocation = location
+                                        hoverItem = nearestHoverItem(
+                                            at: location,
+                                            proxy: proxy
+                                        )
+                                    case .ended:
+                                        hoverItem = nil
+                                        hoverLocation = nil
+                                    }
+                                }
+                            if let hoverItem, let hoverLocation {
+                                Text(Self.exactValue(hoverItem.value))
+                                    .font(.caption)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 4)
+                                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                                    .position(
+                                        x: min(max(32, hoverLocation.x), geometry.size.width - 32),
+                                        y: max(16, hoverLocation.y - 24)
+                                    )
                             }
-                            }
-                    if let hoverItem, let hoverLocation {
-                        Text(Self.exactValue(hoverItem.value))
-                            .font(.caption)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 4)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                            .position(
-                                x: min(max(32, hoverLocation.x), geometry.size.width - 32),
-                                y: max(16, hoverLocation.y - 24)
-                            )
                         }
                     }
                 }
-        }
 
-        if categoryAxisValues.isEmpty {
-            overlaid
-        } else {
-            overlaid.chartXAxis {
-                AxisMarks(values: categoryAxisValues) { value in
-                    AxisGridLine()
-                    AxisTick()
-                    AxisValueLabel {
-                        if let label = value.as(String.self) {
-                            Text(Self.wrappedAxisLabel(label))
-                                .font(.caption2)
-                                .multilineTextAlignment(.center)
-                                .lineLimit(3)
-                                .frame(width: 96)
+            if categoryAxisValues.isEmpty {
+                overlaid
+            } else {
+                overlaid.chartXAxis {
+                    AxisMarks(values: categoryAxisValues) { value in
+                        AxisGridLine()
+                        AxisTick()
+                        AxisValueLabel {
+                            if let label = value.as(String.self) {
+                                Text(Self.wrappedAxisLabel(label))
+                                    .font(.caption2)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(3)
+                                    .frame(width: 96)
+                            }
                         }
                     }
                 }

@@ -17,6 +17,11 @@ struct BarChartConfigView: View {
                     Toggle("Pivot Fields & Facets", isOn: $config.bar.pivotData)
                 }
                 Toggle("Horizontal Bars", isOn: $config.bar.isHorizontal)
+                Picker("Value placement", selection: $config.bar.valuePlacement) {
+                    ForEach(BarValuePlacement.allCases) { placement in
+                        Text(placement.title).tag(placement)
+                    }
+                }
                 Stepper("Show \(config.bar.otherThreshold) facets", value: $config.bar.otherThreshold, in: 2...15)
                 
                 if config.fields.count > 1 {

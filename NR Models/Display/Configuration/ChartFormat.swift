@@ -41,7 +41,7 @@ struct ChartFormat: Equatable, Hashable {
     static let attributeNames: [ChartType: [String]] = [
         .line: ["stacked", "smoothed", "lines", "points"],
         .pie: ["donut", "separated"],
-        .bar: ["pivot", "horizontal"],
+        .bar: ["pivot", "horizontal", "values-adaptive", "values-hidden"],
         .plot: ["color-facets", "x-log", "y-log"],
         .billboard: ["gauge"]
     ]
@@ -136,6 +136,9 @@ struct ChartFormat: Equatable, Hashable {
         case .bar:
             config.bar.pivotData = on("pivot")
             config.bar.isHorizontal = on("horizontal")
+            config.bar.valuePlacement = on("values-hidden") ? .hidden
+                : on("values-adaptive") ? .adaptive
+                : .endAligned
         case .plot:
             config.plot.colorFacets = on("color-facets")
             config.plot.xLogScale = on("x-log")

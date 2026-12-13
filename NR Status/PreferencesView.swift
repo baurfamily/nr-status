@@ -63,6 +63,9 @@ struct PreferencesView: View {
             CachePreferencesView()
                 .tabItem { Label("Cache", systemImage: "externaldrive") }
                 .tag("cache")
+            CLIInstallationPreferencesView()
+                .tabItem { Label("Command Line", systemImage: "terminal") }
+                .tag("cli")
         }
         .frame(minWidth: 740, minHeight: 520)
         .onAppear { load() }

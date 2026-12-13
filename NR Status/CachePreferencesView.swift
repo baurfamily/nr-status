@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 
 struct CachePreferencesView: View {
-    @AppStorage(WorkbookResultCache.Settings.enabledKey) private var isEnabled = false
-    @AppStorage(WorkbookResultCache.Settings.dedicatedLocationKey) private var usesDedicatedLocation = false
-    @AppStorage(WorkbookResultCache.Settings.directoryKey) private var directoryPath = ""
+    @AppStorage(WorkbookResultCache.Settings.enabledKey, store: WorkbookResultCache.Settings.defaults) private var isEnabled = false
+    @AppStorage(WorkbookResultCache.Settings.dedicatedLocationKey, store: WorkbookResultCache.Settings.defaults) private var usesDedicatedLocation = false
+    @AppStorage(WorkbookResultCache.Settings.directoryKey, store: WorkbookResultCache.Settings.defaults) private var directoryPath = ""
     @State private var status = ""
     @State private var confirmsClear = false
 
@@ -61,6 +61,7 @@ struct CachePreferencesView: View {
             }
         }
         .padding()
+        .onAppear { WorkbookResultCache.Settings.migrateDefaults() }
         .confirmationDialog(
             "Clear all cached workbook results?",
             isPresented: $confirmsClear,

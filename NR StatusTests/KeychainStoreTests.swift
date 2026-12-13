@@ -125,6 +125,21 @@ struct KeychainStoreTests {
             }
         }
 
+        @Test func readOnlyLoadDoesNotMigrateLegacyCredentialsOrMetadata() throws {
+            try withProfiles { store in
+                let credential = Credential(host: "legacy.example.com", apiKey: "legacy-secret")
+                try store.legacyStore.saveChecked(credential)
+                store.defaults.set("123", forKey: "accountIds")
+
+                let settings = try store.load(migratingLegacy: false)
+                let profile = try #require(settings.profiles.first)
+                #expect(profile.preferredAccountIds == [123])
+                #expect(try store.keychain(for: profile).loadChecked() == nil)
+                #expect(try store.legacyStore.loadChecked(migratingLegacy: false) == credential)
+                #expect(store.defaults.data(forKey: "nerdgraphProfiles") == nil)
+            }
+        }
+
         @Test func keepsSameHostKeysIndependentAndResolvesOverrides() throws {
             try withProfiles { store in
                 let host = "\(UUID().uuidString).example.com"

@@ -79,6 +79,12 @@ enum ResultExporter {
         }
     }
 
+    enum AuthorizationPolicy {
+        case interactive
+        case authorizedOnly
+        case disabled
+    }
+
     static func configuration(in text: String) throws -> Configuration? {
         guard let mapping = try ConfigurationYAML(text).mapping("result-export"),
               let format = mapping["format"].flatMap(Format.init(rawValue:)),
@@ -202,7 +208,10 @@ enum ResultExporter {
         return SaveResult(recurringConfiguration: selection.recurring ? configuration : nil)
     }
 
-    @MainActor static func plans(for cells: [NrqlCell], workbook: URL?) -> [Plan] {
+    @MainActor static func plans(
+        for cells: [NrqlCell], workbook: URL?, policy: AuthorizationPolicy = .interactive
+    ) -> [Plan] {
+        guard policy != .disabled else { return [] }
         let candidates = cells.compactMap { cell -> (NrqlCell, Configuration)? in
             guard let configuration = try? configuration(in: cell.configurationText),
                   configuration.update else { return nil }
@@ -219,6 +228,16 @@ enum ResultExporter {
             !plans.contains(where: { $0.cellID == cell.id })
         }
         guard !missing.isEmpty else { return plans }
+
+        if policy == .authorizedOnly {
+            for (cell, configuration) in missing {
+                cell.query.setResultExportStatus(
+                    path: configuration.path, writtenAt: nil,
+                    error: ExportError.authorizationRequired.localizedDescription
+                )
+            }
+            return plans
+        }
 
         let alert = NSAlert()
         alert.messageText = "Authorize recurring result exports?"
@@ -392,9 +411,12 @@ enum ResultExporter {
         return (url, format, workbook != nil && accessory.recurring)
     }
 
-    private static func authorizedDestination(_ configuration: Configuration, workbook: URL) -> URL? {
+    static func authorizedDestination(
+        _ configuration: Configuration, workbook: URL,
+        migratingDefaults: Bool = true
+    ) -> URL? {
         let destination = configuration.destination(for: workbook).standardizedFileURL
-        guard let grant = grants.first(where: {
+        guard let grant = grants(migratingDefaults: migratingDefaults).first(where: {
             $0.workbookPath == workbook.standardizedFileURL.path
                 && $0.destinationPath == destination.path
         }) else { return nil }
@@ -481,7 +503,7 @@ enum ResultExporter {
             options: [.withSecurityScope],
             includingResourceValuesForKeys: nil, relativeTo: nil
         )
-        var records = grants.filter {
+        var records = grants().filter {
             !($0.workbookPath == workbook.standardizedFileURL.path
                 && $0.destinationPath == destination.standardizedFileURL.path)
         }
@@ -490,12 +512,23 @@ enum ResultExporter {
             destinationPath: destination.standardizedFileURL.path,
             bookmark: bookmark
         ))
-        UserDefaults.standard.set(try JSONEncoder().encode(records), forKey: grantsKey)
+        sharedDefaults.set(try JSONEncoder().encode(records), forKey: grantsKey)
     }
 
-    private static var grants: [Grant] {
-        guard let data = UserDefaults.standard.data(forKey: grantsKey) else { return [] }
+    private static func grants(migratingDefaults: Bool = true) -> [Grant] {
+        if migratingDefaults { migrateGrantDefaults() }
+        let data = sharedDefaults.data(forKey: grantsKey)
+            ?? UserDefaults.standard.data(forKey: grantsKey)
+        guard let data else { return [] }
         return (try? JSONDecoder().decode([Grant].self, from: data)) ?? []
+    }
+
+    private static var sharedDefaults: UserDefaults { NerdgraphConfig.sharedDefaults }
+
+    private static func migrateGrantDefaults() {
+        guard sharedDefaults.object(forKey: grantsKey) == nil,
+              let value = UserDefaults.standard.object(forKey: grantsKey) else { return }
+        sharedDefaults.set(value, forKey: grantsKey)
     }
 
     private static func writeAuthorized(data: Data, to url: URL) async throws {

@@ -1,4 +1,4 @@
-# Workbook CLI — Spec (DRAFT, awaiting review)
+# Workbook CLI — Spec (approved)
 
 ## Goal
 
@@ -18,8 +18,9 @@ that cell's data or chart to stdout or a file.
 - The CLI never opens an authorization or save dialog. Explicit extraction can
   write the requested path directly; recurring exports require an authorization
   already granted by the app.
-- The executable is a signed helper bundled with the app. The app installs a
-  symlink rather than copying it.
+- The bundled helper is a symlink to the signed app executable, which enters
+  CLI mode before starting SwiftUI. The app installs another symlink to this
+  helper rather than copying it.
 
 ## 1. Commands
 
@@ -247,10 +248,11 @@ The application contains:
 NR Status.app/Contents/Helpers/nrstatus
 ```
 
-The helper is signed with the same team identity and has the App Group,
-Keychain-access-group, and network entitlements required to use the same
-profiles as the app. It links the workbook/runtime code as product code rather
-than launching the GUI app.
+`Contents/Helpers/nrstatus` is a symlink to the app's signed main executable.
+The executable recognizes that invocation name and enters CLI mode before
+initializing SwiftUI. It therefore has the exact same App Group,
+Keychain-access-group, network entitlements, and code identity as the app
+without attempting to provision a second standalone binary.
 
 Settings > CLI provides:
 
@@ -278,8 +280,8 @@ symlink.
 
 ## 9. Implementation boundaries
 
-- Add a small macOS command-line target for `nrstatus`; keep the GUI
-  application as a separate target.
+- Add a command-line entry-point mode to the existing signed macOS executable,
+  exposed by a helper symlink inside the bundle.
 - Reuse workbook parsing, dependency planning, execution, export serialization,
   and cache types. Do not duplicate parsers or result conversion.
 - Refactor the run coordinator so export planning accepts a policy:
@@ -289,7 +291,8 @@ symlink.
   noninteractive serialization and authorized writes.
 - Move only the settings/grants required by app and helper communication to
   shared App Group defaults; keep unrelated app preferences local.
-- Do not invoke `open`, AppleScript, or the running app to execute a workbook.
+- Do not invoke `open`, AppleScript, or the running app to execute a workbook;
+  CLI mode executes the workbook in its own process.
 - A later package-manager/Homebrew formula, profile overrides, JSON lines for
   run progress, and remote workbook sources are separate work.
 

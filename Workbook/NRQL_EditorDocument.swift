@@ -195,24 +195,27 @@ struct NRQL_EditorDocument: FileDocument {
         .init(regularFileWithContents: Data(text.utf8))
     }
 
-    @MainActor func useSourceURL(_ url: URL?) {
+    @MainActor func useSourceURL(_ url: URL?, restoreAsynchronously: Bool = true) {
         execution.workingDirectory = url?.deletingLastPathComponent()
         execution.sourceURL = url
-        guard let url else { return }
-        let identities = cacheIdentities()
+        guard let url, restoreAsynchronously else { return }
         Task {
-            let entries = await Task.detached {
-                WorkbookResultCache.entries(for: identities, workbook: url)
-            }.value
-            guard !Task.isCancelled, execution.sourceURL == url else { return }
-            for (ordinal, entry) in entries {
-                let runnable = runnableCells()
-                let index = ordinal - 1
-                guard runnable.indices.contains(index), !runnable[index].query.isRunning,
-                      !runnable[index].query.hasResult else { continue }
-                let cell = runnable[index]
-                try? WorkbookResultCache.restore(entry, into: cell.query)
-            }
+            await restoreCachedResults(from: url)
+        }
+    }
+
+    @MainActor func restoreCachedResults(from url: URL) async {
+        let identities = cacheIdentities()
+        let entries = await Task.detached {
+            WorkbookResultCache.entries(for: identities, workbook: url)
+        }.value
+        guard !Task.isCancelled, execution.sourceURL == url else { return }
+        for (ordinal, entry) in entries {
+            let runnable = runnableCells()
+            let index = ordinal - 1
+            guard runnable.indices.contains(index), !runnable[index].query.isRunning,
+                  !runnable[index].query.hasResult else { continue }
+            try? WorkbookResultCache.restore(entry, into: runnable[index].query)
         }
     }
 
@@ -470,10 +473,15 @@ struct NRQL_EditorDocument: FileDocument {
 
     /// Runs every query, each after the ones it reads.
     @discardableResult
-    @MainActor mutating func runAllQueries() -> Task<Void, Never> {
+    @MainActor mutating func runAllQueries(
+        exportPolicy: ResultExporter.AuthorizationPolicy = .interactive
+    ) -> Task<Void, Never> {
         let all = cells
         let roots = all.filter { $0.isRunnable && !$0.query.isRunning }
-        return run(NrqlDependencies.plan(for: roots, in: all, includeFinished: true), in: all)
+        return run(
+            NrqlDependencies.plan(for: roots, in: all, includeFinished: true),
+            in: all, exportPolicy: exportPolicy
+        )
     }
 
     @MainActor func clearResults() {
@@ -488,13 +496,23 @@ struct NRQL_EditorDocument: FileDocument {
     }
 
     /// Runs a cell, first refreshing any missing or stale results it reads.
-    @MainActor mutating func runCell(_ id: NrqlCell.ID) {
-        guard let cell = cells.first(where: { $0.id == id }), cell.isRunnable else { return }
+    @discardableResult
+    @MainActor mutating func runCell(
+        _ id: NrqlCell.ID,
+        exportPolicy: ResultExporter.AuthorizationPolicy = .interactive
+    ) -> Task<Void, Never>? {
+        guard let cell = cells.first(where: { $0.id == id }), cell.isRunnable else { return nil }
         do {
             let stale = try staleCellIds(profiles: NerdgraphProfiles.shared.load())
-            run(NrqlDependencies.plan(for: [cell], in: cells, includeFinished: false, stale: stale), in: cells)
+            return run(
+                NrqlDependencies.plan(for: [cell], in: cells, includeFinished: false, stale: stale),
+                in: cells, exportPolicy: exportPolicy
+            )
         } catch {
-            cell.query.setState(.failed(error.localizedDescription))
+            cell.query.setState(
+                .failed("Connection profile settings: \(error.localizedDescription)")
+            )
+            return Task {}
         }
     }
 
@@ -551,13 +569,18 @@ struct NRQL_EditorDocument: FileDocument {
     }
 
     @discardableResult
-    @MainActor mutating private func run(_ order: [NrqlCell], in all: [NrqlCell]) -> Task<Void, Never> {
+    @MainActor mutating private func run(
+        _ order: [NrqlCell], in all: [NrqlCell],
+        exportPolicy: ResultExporter.AuthorizationPolicy
+    ) -> Task<Void, Never> {
         let connection = connection
         let execution = execution
         let workingDirectory = execution.workingDirectory
         let sourceURL = execution.sourceURL
         #if !WORKBOOK_WIDGET
-        let exportPlans = ResultExporter.plans(for: order, workbook: sourceURL)
+        let exportPlans = ResultExporter.plans(
+            for: order, workbook: sourceURL, policy: exportPolicy
+        )
         for plan in exportPlans {
             guard let index = cells.firstIndex(where: { $0.id == plan.cellID }) else { continue }
             do {
@@ -594,6 +617,16 @@ struct NRQL_EditorDocument: FileDocument {
                     #if !WORKBOOK_WIDGET
                     if let plan = exportPlans.first(where: { $0.cellID == cell.id }) {
                         await ResultExporter.export(plan, query: cell.query)
+                    } else if exportPolicy == .authorizedOnly,
+                              let configuration = try? ResultExporter.configuration(
+                                  in: cell.configurationText
+                              ),
+                              configuration.update {
+                        cell.query.setResultExportStatus(
+                            path: configuration.path,
+                            writtenAt: nil,
+                            error: ResultExporter.ExportError.authorizationRequired.localizedDescription
+                        )
                     }
                     #endif
                 } catch {

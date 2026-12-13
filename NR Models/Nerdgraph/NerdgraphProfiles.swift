@@ -9,6 +9,10 @@ struct NerdgraphProfile: Codable, Equatable, Identifiable, Sendable {
 
 /// Only profile metadata goes in defaults; each secret has its own Keychain item.
 struct NerdgraphProfiles {
+    private static let legacyProfileID = UUID(
+        uuidString: "4CA5EBA2-DB5A-44A7-ACB5-DBF6C7A3E6A5"
+    )!
+
     struct Settings: Codable, Equatable {
         var profiles: [NerdgraphProfile] = []
         var defaultProfileID: UUID?
@@ -53,19 +57,23 @@ struct NerdgraphProfiles {
         )
     }
 
-    func load() throws -> Settings {
+    func load(migratingLegacy: Bool = true) throws -> Settings {
         if let data = defaults.data(forKey: settingsKey) {
             return try JSONDecoder().decode(Settings.self, from: data)
         }
-        guard let legacy = try legacyStore.loadChecked() else { return Settings() }
+        guard let legacy = try legacyStore.loadChecked(
+            migratingLegacy: migratingLegacy
+        ) else { return Settings() }
         let profile = NerdgraphProfile(
+            id: Self.legacyProfileID,
             name: "Default", host: legacy.host,
             preferredAccountIds: NerdgraphConfig(
                 host: legacy.host, apiKey: "", accountIds: defaults.string(forKey: "accountIds") ?? ""
             ).accountIdList
         )
-        try keychain(for: profile).saveChecked(legacy)
         let settings = Settings(profiles: [profile], defaultProfileID: profile.id)
+        guard migratingLegacy else { return settings }
+        try keychain(for: profile).saveChecked(legacy)
         try persist(settings)
         // Keep the legacy item until the new credential and metadata are safely written.
         try legacyStore.removeChecked()

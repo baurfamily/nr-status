@@ -3,6 +3,31 @@ import Testing
 @testable import NR_Status
 
 struct ConfigurationYAMLTests {
+    @Test func documentSummarySeparatesHeaderBindingsAndSettings() throws {
+        let summary = try DocumentConfigurationSummary.make(text: """
+            author: "Checkout Team"
+            title: "Checkout Health"
+            description: |
+              Live checkout performance.
+            api-key: Production
+            accounts: [123, 456]
+            bindings:
+              - name: appName
+                value: Checkout
+              - name: threshold
+                expression: 10
+            """)
+
+        #expect(summary.author == "Checkout Team")
+        #expect(summary.description == "Live checkout performance.\n")
+        #expect(summary.bindings.map(\.name) == ["appName", "threshold"])
+        #expect(summary.bindings[0].value == "Checkout")
+        #expect(summary.bindings[0].expression == nil)
+        #expect(summary.bindings[1].value == "10")
+        #expect(summary.bindings[1].expression == "10")
+        #expect(summary.fields.map(\.key) == ["title", "api-key", "accounts"])
+    }
+
     @Test func frontmatterParsesAndEditsWithoutChangingTheWorkbookBody() throws {
         let body = "# Overview\n\n```lua\nreturn { rows = { { count = 3 } } }\n```"
         var document = NRQL_EditorDocument(text: """

@@ -1,0 +1,76 @@
+---
+description: Configure document values with the Bindings inspector, then use their typed values in Lua.
+bindings:
+- name: window
+  value: 1 week ago
+  type: select
+  options:
+  - 1 hour ago
+  - 1 day ago
+  - 3 days ago
+  - 1 week ago
+- name: minimum_seconds
+  value: 1.4
+  type: slider
+  options:
+    min: 0
+    max: 5
+    step: 0.1
+- name: include_errors
+  value: true
+  type: boolean
+- name: title
+  value: Checkout health
+  type: text
+- name: limit
+  value: 10
+  type: number
+- name: applications
+  value: 'Checkout
+
+    Payments'
+  type: text
+  options:
+    array: true
+---
+
+# {{ config.title }}
+
+Choose **Run All**, then change any control in the document configuration
+summary above. The same controls are also available in the toolbar's **Bindings**
+inspector. Run the cells again to update the table. This example runs entirely
+offline.
+
+The controls preserve their configured types for Lua:
+
+- `select` and `text` values are strings.
+- `slider` and `number` values are numbers.
+- `boolean` values are `true` or `false`.
+- Text with `options.array: true` is split on newlines into a string array.
+
+```cell_config
+title: Configured values
+var: configuredValues
+chart: table
+```
+```lua
+return {
+  rows = {
+    {
+      title = config.title,
+      window = config.window,
+      minimum_seconds = config.minimum_seconds,
+      include_errors = config.include_errors,
+      limit = config.limit,
+      application_count = #config.applications,
+      first_application = config.applications[1],
+      second_application = config.applications[2],
+    },
+  },
+}
+```
+
+The same values can be used in cell queries. For example, a select value can
+be interpolated as text, a number or slider can be inserted as a typed value,
+and a boolean can be used in Lua conditions. Build NRQL lists from array
+values explicitly so each element is quoted and escaped for its query.

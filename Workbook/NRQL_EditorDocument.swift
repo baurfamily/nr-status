@@ -297,6 +297,24 @@ struct NRQL_EditorDocument: FileDocument {
         try updateConfiguration(options)
     }
 
+    mutating func setDocumentBinding(name: String, value: String) throws {
+        guard let index = cells.firstIndex(where: { $0.kind == .config }) else {
+            throw NrqlConnection.ConfigurationError(message: "The document has no configuration block.")
+        }
+        let metadata = cells[index].configurationText
+        var bindings = LuaRuntime.Variable.editableBindings(in: metadata)
+        guard let bindingIndex = bindings.firstIndex(where: { $0.name == name }) else {
+            throw NrqlConnection.ConfigurationError(message: "No document binding named '\(name)' exists.")
+        }
+        let previous = bindings[bindingIndex]
+        try previous.validate(value: value)
+        bindings[bindingIndex] = .init(
+            name: previous.name, value: value,
+            type: previous.type, options: previous.options
+        )
+        cells[index].configurationText = try LuaRuntime.Variable.updatingBindings(bindings, in: metadata)
+    }
+
     private mutating func updateConfiguration(_ options: NrqlConnection) throws {
         if let index = cells.firstIndex(where: { $0.kind == .config }) {
             let existing = NrqlCellKind.config.unwrap(cells[index].query.text)
@@ -468,6 +486,9 @@ struct NRQL_EditorDocument: FileDocument {
     func staleCellIds(profiles: NerdgraphProfiles.Settings) -> Set<NrqlCell.ID> {
         var invalidated = Set<NrqlCell.ID>()
         for cell in cells {
+            if cell.query.resultCacheIsStale {
+                invalidated.insert(cell.id)
+            }
             if cell.kind == .nerdgraph, cell.query.hasResult, cell.query.executedNrql != nil {
                 do {
                     if let bindings = cell.query.executedBindings,

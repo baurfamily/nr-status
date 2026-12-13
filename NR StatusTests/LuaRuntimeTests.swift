@@ -105,6 +105,22 @@ struct LuaRuntimeTests {
         #expect(output.tableValue?["kind"]?.stringValue == "string")
     }
 
+    @Test func editableBindingsKeepIncompleteDraftsAndSelectorMetadata() throws {
+        let draftText = try LuaRuntime.Variable.updatingBindings([
+            .init(name: "", value: "")
+        ], in: "")
+        #expect(LuaRuntime.Variable.editableBindings(in: draftText) == [.init(name: "", value: "")])
+
+        let selector = LuaRuntime.Variable(
+            name: "window",
+            value: "1 day ago",
+            type: .select,
+            options: .init(values: ["1 day ago", "1 week ago"])
+        )
+        let selectorText = try LuaRuntime.Variable.updatingBindings([selector], in: "")
+        #expect(LuaRuntime.Variable.editableBindings(in: selectorText) == [selector])
+    }
+
     @Test func literalYAMLScalarsBecomeStrings() throws {
         for (scalar, expected) in [("42", "42"), ("true", "true"), ("null", ""), ("\"null\"", "null"), ("\"\"", "")] {
             let config = try NrqlConnection.parseDocumentConfig("bindings: [{name: label, value: \(scalar)}]")
@@ -126,6 +142,68 @@ struct LuaRuntimeTests {
         let cell = NerdgraphCellSource(stored: "```cell_config\n\(configuration)\n```\n```graphql\n{}\n```")
         #expect(try cell.resultBindings() == documentBindings)
         #expect(try LuaRuntime.run("return config.doubled", config: .init(variables: documentBindings)).value.intValue == 20)
+    }
+
+    @Test func documentSelectorBindingsParseAndRunTypedValues() throws {
+        let config = try NrqlConnection.parseDocumentConfig("""
+            bindings:
+              - name: window
+                value: 1 day ago
+                type: select
+                options:
+                  - 1 day ago
+                  - 1 week ago
+              - name: threshold
+                value: 0.5
+                type: slider
+                options:
+                  min: 0
+                  max: 1
+                  step: 0.05
+              - name: enabled
+                value: true
+                type: boolean
+              - name: names
+                value: "Checkout\nPayments"
+                type: text
+                options:
+                  array: true
+            """)
+        let window = config.variables.first(where: { $0.name == "window" })
+        #expect(window?.type == .select)
+        #expect(window?.options?.values == ["1 day ago", "1 week ago"])
+        let threshold = config.variables.first(where: { $0.name == "threshold" })
+        #expect(threshold?.options?.min == 0)
+        #expect(threshold?.options?.max == 1)
+        #expect(threshold?.options?.step == 0.05)
+        let value = try LuaRuntime.run(
+            "return { threshold = config.threshold, enabled = config.enabled, firstName = config.names[1] }",
+            config: config
+        ).value
+        #expect(value.tableValue?["threshold"]?.numberValue == 0.5)
+        #expect(value.tableValue?["enabled"]?.boolValue == true)
+        #expect(value.tableValue?["firstName"]?.stringValue == "Checkout")
+    }
+
+    @Test(arguments: [
+        ("number", "not-a-number"),
+        ("boolean", "yes"),
+        ("slider", "2"),
+        ("select", "other")
+    ])
+    func documentSelectorBindingsRejectInvalidValues(_ type: String, _ value: String) {
+        let options = type == "slider"
+            ? "options: {min: 0, max: 1, step: 0.5}"
+            : type == "select" ? "options: [allowed]" : ""
+        #expect(throws: (any Error).self) {
+            try NrqlConnection.parseDocumentConfig("""
+                bindings:
+                  - name: controlled
+                    value: "\(value)"
+                    type: \(type)
+                    \(options)
+                """)
+        }
     }
 
     @Test func sandboxRemovesIOAndLoad() throws {

@@ -30,6 +30,7 @@
 ## Examples and maintenance
 
 - [Chart samples](examples/ChartSamples.nrmd): every chart type, with fixed offline data.
+- [Configuration controls](examples/ConfigControls.nrmd): adjust typed document bindings in the document summary and use them in Lua.
 - [Bindings walkthrough](examples/Bindings.nrmd): real NerdGraph queries, literal and extracted bindings, and connected Lua reports.
 - [Transaction export](examples/TransactionExport.nrmd): bind an NRQL Transaction result and export it to a sibling text file with DuckDB.
 - [Busiest app](examples/BusiestApp.nrmd): a connected-query example requiring New Relic access.

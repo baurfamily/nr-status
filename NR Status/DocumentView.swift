@@ -63,6 +63,8 @@ struct DocumentView: View {
             WorkbookBindingsView(document: document, profiles: profileSettings, onJumpToCell: { id in
                 document.revealCell(id)
                 cellRevealRequest = UUID()
+            }, onDocumentChange: { updated in
+                document = updated
             })
                 .inspectorColumnWidth(min: 320, ideal: 440, max: 650)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
@@ -200,6 +202,11 @@ struct DocumentView: View {
                                 in: cell.configurationText
                             ) else { return }
                             ResultExporter.reveal(configuration: configuration, workbook: sourceURL)
+                        },
+                        onDocumentBindingChange: { name, value in
+                            var updated = document
+                            try updated.setDocumentBinding(name: name, value: value)
+                            document = updated
                         },
                         pendingTitles: document.pendingDependencies(for: cell.id, stale: stale).map(\.query.title),
                         canPerform: { document.canPerform($0, on: cell.id) },
@@ -461,6 +468,7 @@ struct CellView: View {
     let onSaveResult: () -> Void
     let onDisableResultExport: () -> Void
     let onRevealResultExport: () -> Void
+    let onDocumentBindingChange: (String, String) throws -> Void
     let pendingTitles: [String]
     let canPerform: (NRQL_EditorDocument.CellAction) -> Bool
     let onAction: (NRQL_EditorDocument.CellAction) -> Void
@@ -498,6 +506,7 @@ struct CellView: View {
     @State private var draft: String?
     @State private var markdownText: String?
     @State private var markdownError: String?
+    @State private var renderedMarkdownSource: String?
     @State private var isEditingTitle = false
     @State private var titleDraft = ""
     @FocusState private var titleFieldFocused: Bool
@@ -620,7 +629,8 @@ struct CellView: View {
             } else if cell.kind == .config && !cell.isCollapsed {
                 DocumentConfigurationSummaryView(
                     text: cell.configurationText,
-                    showsValidationError: !showsChartSettings
+                    showsValidationError: !showsChartSettings,
+                    onBindingChange: onDocumentBindingChange
                 )
             } else if isRenderedMarkdown {
                 renderedMarkdown
@@ -773,7 +783,7 @@ struct CellView: View {
         return Group {
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("Empty Markdown cell. Click to edit.").foregroundStyle(.secondary)
-            } else if let markdownError, interpolates {
+            } else if let markdownError, interpolates, renderedMarkdownSource == text {
                 Text(markdownError).foregroundStyle(.red).textSelection(.enabled)
             } else if !interpolates {
                 MarkdownView(text: text, onOpenURL: { url in
@@ -783,7 +793,7 @@ struct CellView: View {
                     }
                     return .systemAction
                 })
-            } else if let markdownText {
+            } else if let markdownText, renderedMarkdownSource == text {
                 MarkdownView(text: markdownText, onOpenURL: { url in
                     if let title = MarkdownCellLink.title(from: url),
                        onRevealCell(title) {
@@ -796,8 +806,6 @@ struct CellView: View {
             }
         }
         .task(id: text + scope.revision + String(describing: connectionSource())) {
-            markdownText = nil
-            markdownError = nil
             guard interpolates else { return }
             do {
                 let config = try connectionSource().get().effectiveConfiguration(profiles: NerdgraphProfiles.shared.load())
@@ -806,9 +814,12 @@ struct CellView: View {
                 }.value
                 guard !Task.isCancelled else { return }
                 markdownText = expanded
+                markdownError = nil
+                renderedMarkdownSource = text
             } catch {
                 guard !Task.isCancelled else { return }
                 markdownError = error.localizedDescription
+                renderedMarkdownSource = text
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -990,6 +1001,7 @@ struct CellView: View {
                     }
             }
             outputStatusButton
+            warningsButton
             configurationErrorButton
             publicationBadge
         }
@@ -1035,24 +1047,6 @@ struct CellView: View {
                 .help("Open Nerdgraph documentation for the current query position")
             }
 
-            if !warnings.isEmpty {
-                Button("Warnings", systemImage: "exclamationmark.triangle.fill") {
-                    showsWarnings.toggle()
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .foregroundStyle(.yellow)
-                .help(warnings.joined(separator: "\n"))
-                .popover(isPresented: $showsWarnings) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(warnings, id: \.self) { Text($0) }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 320, alignment: .leading)
-                    .padding()
-                }
-            }
-
             Button("Run", systemImage: "play.fill") {
                 onFocus()
                 onRun()
@@ -1064,6 +1058,26 @@ struct CellView: View {
             actionsMenu
         }
         .fixedSize()
+    }
+
+    @ViewBuilder private var warningsButton: some View {
+        if !warnings.isEmpty {
+            Button("Warnings", systemImage: "exclamationmark.triangle.fill") {
+                showsWarnings.toggle()
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .foregroundStyle(.yellow)
+            .help(warnings.joined(separator: "\n"))
+            .popover(isPresented: $showsWarnings) {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(warnings, id: \.self) { Text($0) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 320, alignment: .leading)
+                .padding()
+            }
+        }
     }
 
     @ViewBuilder private var configurationErrorButton: some View {
@@ -1100,7 +1114,6 @@ struct CellView: View {
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
-            .onHover { if $0 { showsCacheStatus = true } }
             .popover(isPresented: $showsCacheStatus) {
                 VStack(alignment: .leading, spacing: 10) {
                     if cell.query.resultIsCached, let loadedAt = cell.query.loadedAt {

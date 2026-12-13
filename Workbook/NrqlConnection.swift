@@ -1,7 +1,7 @@
 import Foundation
 
 /// Non-secret routing options shared by document and cell configuration fences.
-struct NrqlConnection: Equatable, Sendable {
+struct NrqlConnection: Codable, Equatable, Sendable {
     var apiKeyName: String?
     var accountIds: [Int]?
     var variables: [LuaRuntime.Variable] = []
@@ -46,8 +46,8 @@ struct NrqlConnection: Equatable, Sendable {
                 throw ConfigurationError(message: "Use 'bindings' with name/value or name/expression entries in document configuration, not 'var'.")
             }
             var seen = Set<String>()
-            for record in try yaml.mappings("bindings") {
-                let variable = try LuaRuntime.Variable.parse(record)
+            for record in try yaml.bindingMappings("bindings") {
+                let variable = try LuaRuntime.Variable.parseDocument(record)
                 guard !LuaRuntime.reservedConfigFields.contains(variable.name), seen.insert(variable.name).inserted else {
                     throw ConfigurationError(message: "Duplicate or reserved config variable '\(variable.name)'.")
                 }

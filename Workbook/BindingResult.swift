@@ -8,6 +8,7 @@ struct BindingResult: Identifiable, Equatable, Sendable {
     var preview: String?
     var namespace = "results"
     var literalValue: String?
+    var variable: LuaRuntime.Variable?
 
     var id: String { name }
 

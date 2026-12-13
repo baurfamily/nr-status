@@ -5,6 +5,7 @@ import Testing
 struct ConfigurationYAMLTests {
     @Test func documentSummarySeparatesHeaderBindingsAndSettings() throws {
         let summary = try DocumentConfigurationSummary.make(text: """
+            author: "Checkout Team"
             title: "Checkout Health"
             description: |
               Live checkout performance.
@@ -17,14 +18,14 @@ struct ConfigurationYAMLTests {
                 expression: 10
             """)
 
-        #expect(summary.title == "Checkout Health")
+        #expect(summary.author == "Checkout Team")
         #expect(summary.description == "Live checkout performance.\n")
         #expect(summary.bindings.map(\.name) == ["appName", "threshold"])
         #expect(summary.bindings[0].value == "Checkout")
         #expect(summary.bindings[0].expression == nil)
         #expect(summary.bindings[1].value == "10")
         #expect(summary.bindings[1].expression == "10")
-        #expect(summary.fields.map(\.key) == ["api-key", "accounts"])
+        #expect(summary.fields.map(\.key) == ["title", "api-key", "accounts"])
     }
 
     @Test func frontmatterParsesAndEditsWithoutChangingTheWorkbookBody() throws {

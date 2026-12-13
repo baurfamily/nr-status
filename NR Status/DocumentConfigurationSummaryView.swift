@@ -7,7 +7,7 @@ struct DocumentConfigurationSummary {
         let expression: String?
     }
 
-    let title: String?
+    let author: String?
     let description: String?
     let bindings: [Binding]
     let fields: [(key: String, value: String)]
@@ -15,7 +15,7 @@ struct DocumentConfigurationSummary {
     static func make(text: String) throws -> Self {
         let connection = try NrqlConnection.parseDocumentConfig(text)
         let yaml = try ConfigurationYAML(text)
-        let title = try yaml.scalarValue("title")
+        let author = try yaml.scalarValue("author")
         let description = try yaml.scalarValue("description")
 
         var effectiveValues: [String: JSONValue] = [:]
@@ -38,9 +38,9 @@ struct DocumentConfigurationSummary {
         }
 
         let fields = yaml.displayFields.filter {
-            !["title", "description", "bindings"].contains($0.key)
+            !["author", "description", "bindings"].contains($0.key)
         }
-        return .init(title: title, description: description, bindings: bindings, fields: fields)
+        return .init(author: author, description: description, bindings: bindings, fields: fields)
     }
 
     private static func displayValue(_ value: JSONValue) -> String {
@@ -57,6 +57,7 @@ struct DocumentConfigurationSummary {
 
 struct DocumentConfigurationSummaryView: View {
     let text: String
+    var showsValidationError = true
 
     private var summary: Result<DocumentConfigurationSummary, Error> {
         Result { try DocumentConfigurationSummary.make(text: text) }
@@ -66,8 +67,8 @@ struct DocumentConfigurationSummaryView: View {
         VStack(alignment: .leading, spacing: 12) {
             switch summary {
             case .success(let summary):
-                if let title = summary.title {
-                    Text(title)
+                if let author = summary.author {
+                    Text(author)
                         .font(.title3.bold())
                         .textSelection(.enabled)
                 }
@@ -75,6 +76,24 @@ struct DocumentConfigurationSummaryView: View {
                     Text(description)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
+                }
+                if summary.author == nil && summary.description == nil &&
+                    summary.bindings.isEmpty && summary.fields.isEmpty {
+                    Text("Uses the default API key and preferred accounts from Settings.")
+                        .foregroundStyle(.secondary)
+                } else if !summary.fields.isEmpty {
+                    Text("Config")
+                        .font(.headline)
+                    ForEach(Array(summary.fields.enumerated()), id: \.offset) { _, field in
+                        LabeledContent {
+                            Text(field.value.isEmpty ? "Not set" : field.value)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } label: {
+                            Text(field.key).foregroundStyle(.secondary)
+                                .frame(width: 110, alignment: .leading)
+                        }
+                    }
                 }
                 if !summary.bindings.isEmpty {
                     Text("Bindings")
@@ -102,26 +121,15 @@ struct DocumentConfigurationSummaryView: View {
                         }
                     }
                 }
-                if summary.title == nil && summary.description == nil &&
-                    summary.bindings.isEmpty && summary.fields.isEmpty {
-                    Text("Uses the default API key and preferred accounts from Settings.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(Array(summary.fields.enumerated()), id: \.offset) { _, field in
-                        LabeledContent {
-                            Text(field.value.isEmpty ? "Not set" : field.value)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        } label: {
-                            Text(field.key).foregroundStyle(.secondary)
-                                .frame(width: 110, alignment: .leading)
-                        }
-                    }
-                }
             case .failure(let error):
-                Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
-                    .textSelection(.enabled)
+                if showsValidationError {
+                    Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                } else {
+                    Text("Editing document configuration…")
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .padding(8)

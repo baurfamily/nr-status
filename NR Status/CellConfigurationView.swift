@@ -11,6 +11,7 @@ struct CellConfigurationView: View {
     }
 
     @State private var editorTab = EditorTab.settings
+    @State private var displayedConfigurationError: String?
 
     private var isDocument: Bool { cell.kind == .config }
     private var supportsBindings: Bool { isDocument || cell.kind == .nerdgraph }
@@ -77,7 +78,7 @@ struct CellConfigurationView: View {
                     bindingSettings
                 }
             }
-            if let error = configurationError {
+            if let error = displayedConfigurationError {
                 Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
             Spacer(minLength: 0)
@@ -99,6 +100,12 @@ struct CellConfigurationView: View {
         .frame(width: 320, alignment: .topLeading)
         .frame(maxHeight: .infinity, alignment: .topLeading)
         .background(.background.secondary)
+        .task(id: cell.configurationText) {
+            displayedConfigurationError = nil
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            displayedConfigurationError = cell.configurationValidationError
+        }
     }
 
     private var settings: some View {
@@ -375,21 +382,25 @@ struct CellConfigurationView: View {
         cell.configurationText = NrqlCellSource.updating(key, values: values, in: cell.configurationText)
     }
 
-    private var configurationError: String? {
+}
+
+extension NrqlCell {
+    var configurationValidationError: String? {
         do {
-            if isDocument {
-                _ = try NrqlConnection.parseDocumentConfig(cell.configurationText)
+            if kind == .config {
+                _ = try NrqlConnection.parseDocumentConfig(configurationText)
             } else {
-                _ = try NrqlConnection.parse(cell.configurationText)
-                if chart == "console" && cell.kind != .lua {
+                _ = try NrqlConnection.parse(configurationText)
+                if NrqlCellSource.value("chart", in: configurationText).lowercased() == "console" && kind != .lua {
                     return "Console display is only available for Lua cells."
                 }
-                if cell.kind == .nerdgraph { _ = try NerdgraphCellSource(stored: cell.text).resultBindings() }
-                let height = NrqlCellSource.value("height", in: cell.configurationText)
-                if !height.isEmpty && height.lowercased() != "auto" && format.heightInLines == nil {
+                if kind == .nerdgraph { _ = try NerdgraphCellSource(stored: text).resultBindings() }
+                let height = NrqlCellSource.value("height", in: configurationText)
+                if !height.isEmpty && height.lowercased() != "auto" &&
+                    ChartFormat.parseMetadata(configurationText).heightInLines == nil {
                     return "Chart height must be a positive whole number of lines, or Auto."
                 }
-                if let maximum = format.parameter("max"),
+                if let maximum = ChartFormat.parseMetadata(configurationText).parameter("max"),
                    Double(maximum).map({ $0.isFinite && $0 > 0 }) != true {
                     return "Gauge maximum must be a positive number."
                 }

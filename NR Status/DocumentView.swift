@@ -142,7 +142,7 @@ struct DocumentView: View {
         }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                if case .failure(let error) = document.connection {
+                if case .failure(let error) = document.connection, !documentConfigurationIsInvalid {
                     Text(error.localizedDescription).foregroundStyle(.red)
                 }
                 ForEach($document.cells) { $cell in
@@ -239,6 +239,16 @@ struct DocumentView: View {
         }
         // a click on empty space leaves the focused cell, which renders a Markdown cell
         .background(Color.clear.contentShape(Rectangle()).onTapGesture { document.focusedCellId = nil })
+    }
+
+    private var documentConfigurationIsInvalid: Bool {
+        guard let cell = document.cells.first(where: { $0.kind == .config }) else { return false }
+        do {
+            _ = try NrqlConnection.parseDocumentConfig(cell.configurationText)
+            return false
+        } catch {
+            return true
+        }
     }
 
     private func loadPublishedIDs() {
@@ -479,6 +489,7 @@ struct CellView: View {
     @State private var showsChartSettings = false
     @State private var showsSentQuery = false
     @State private var showsWarnings = false
+    @State private var showsConfigurationError = false
     @State private var showsChartHelp = false
     @State private var showsCacheStatus = false
     @State private var previousExplicitDisplayMode: String?
@@ -607,7 +618,10 @@ struct CellView: View {
                     }
                 }
             } else if cell.kind == .config && !cell.isCollapsed {
-                DocumentConfigurationSummaryView(text: cell.configurationText)
+                DocumentConfigurationSummaryView(
+                    text: cell.configurationText,
+                    showsValidationError: !showsChartSettings
+                )
             } else if isRenderedMarkdown {
                 renderedMarkdown
             } else if cell.kind != .config && (!cell.isCollapsed || cell.kind == .markdown) {
@@ -877,6 +891,7 @@ struct CellView: View {
             if cell.kind == .config {
                 collapseButton
                 Text("Document Config").font(.headline)
+                configurationErrorButton
                 Spacer()
                 aiAssistButton
                 configurationButton
@@ -975,6 +990,7 @@ struct CellView: View {
                     }
             }
             outputStatusButton
+            configurationErrorButton
             publicationBadge
         }
         .frame(maxWidth: 280, alignment: .leading)
@@ -1048,6 +1064,31 @@ struct CellView: View {
             actionsMenu
         }
         .fixedSize()
+    }
+
+    @ViewBuilder private var configurationErrorButton: some View {
+        if !showsChartSettings, cell.isCollapsed || cell.kind != .config,
+           let error = cell.configurationValidationError {
+            Button("Configuration Error", systemImage: "exclamationmark.triangle.fill") {
+                showsConfigurationError.toggle()
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .foregroundStyle(.red)
+            .help(error)
+            .popover(isPresented: $showsConfigurationError) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Invalid configuration", systemImage: "exclamationmark.triangle.fill")
+                        .font(.headline)
+                        .foregroundStyle(.red)
+                    Text(error)
+                }
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 320, alignment: .leading)
+                .padding()
+            }
+        }
     }
 
     @ViewBuilder private var outputStatusButton: some View {

@@ -1001,6 +1001,7 @@ struct CellView: View {
                     }
             }
             outputStatusButton
+            warningsButton
             configurationErrorButton
             publicationBadge
         }
@@ -1046,24 +1047,6 @@ struct CellView: View {
                 .help("Open Nerdgraph documentation for the current query position")
             }
 
-            if !warnings.isEmpty {
-                Button("Warnings", systemImage: "exclamationmark.triangle.fill") {
-                    showsWarnings.toggle()
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .foregroundStyle(.yellow)
-                .help(warnings.joined(separator: "\n"))
-                .popover(isPresented: $showsWarnings) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(warnings, id: \.self) { Text($0) }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 320, alignment: .leading)
-                    .padding()
-                }
-            }
-
             Button("Run", systemImage: "play.fill") {
                 onFocus()
                 onRun()
@@ -1075,6 +1058,26 @@ struct CellView: View {
             actionsMenu
         }
         .fixedSize()
+    }
+
+    @ViewBuilder private var warningsButton: some View {
+        if !warnings.isEmpty {
+            Button("Warnings", systemImage: "exclamationmark.triangle.fill") {
+                showsWarnings.toggle()
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .foregroundStyle(.yellow)
+            .help(warnings.joined(separator: "\n"))
+            .popover(isPresented: $showsWarnings) {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(warnings, id: \.self) { Text($0) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 320, alignment: .leading)
+                .padding()
+            }
+        }
     }
 
     @ViewBuilder private var configurationErrorButton: some View {

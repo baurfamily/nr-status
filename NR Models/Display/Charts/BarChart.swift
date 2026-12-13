@@ -195,25 +195,21 @@ struct BarChart: View {
     @ChartContentBuilder
     func timeseriesBar(for field: String, in datum: NrdbResults.Datum) -> some ChartContent {
         let series = seriesNames(for: field, in: datum)
-        let bar: BarMark
-        if isHorizontal {
-            bar = BarMark(
+        let bar = isHorizontal
+            ? BarMark(
                 x: .value(field, datum.numberFields[field] ?? 0),
                 y: .value("Timestamp", resultContainer.comparisonDate(for: datum) ?? datum.beginTime!)
             )
-            .foregroundStyle(by: .value(series.0, series.1))
-        } else {
-            bar = BarMark(
+            : BarMark(
                 x: .value("Timestamp", resultContainer.comparisonDate(for: datum) ?? datum.beginTime!),
                 y: .value(field, datum.numberFields[field] ?? 0)
             )
-            .foregroundStyle(by: .value(series.0, series.1))
-        }
+        let styledBar = bar.foregroundStyle(by: .value(series.0, series.1))
 
         if resultContainer.isComparable {
-            bar.position(by: .value("Comparison", datum.comparison.rawValue))
+            styledBar.position(by: .value("Comparison", datum.comparison.rawValue))
         } else {
-            bar
+            styledBar
         }
     }
     
@@ -348,6 +344,7 @@ struct BarChart: View {
                 }
             }
         }
+    }
 }
 
 #Preview("Timeseries (faceted)") {

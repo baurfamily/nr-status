@@ -35,14 +35,14 @@ struct WorkbookResultCacheTests {
     }
 
     @Test func dedicatedCachePathIsNamespacedByWorkbookPath() throws {
-        let old = UserDefaults.standard.object(forKey: dedicatedKey)
-        let oldDirectory = UserDefaults.standard.object(forKey: directoryKey)
+        let old = WorkbookResultCache.Settings.defaults.object(forKey: dedicatedKey)
+        let oldDirectory = WorkbookResultCache.Settings.defaults.object(forKey: directoryKey)
         defer {
             restore(old, key: dedicatedKey)
             restore(oldDirectory, key: directoryKey)
         }
-        UserDefaults.standard.set(true, forKey: dedicatedKey)
-        UserDefaults.standard.set("/tmp/cache-root", forKey: directoryKey)
+        WorkbookResultCache.Settings.defaults.set(true, forKey: dedicatedKey)
+        WorkbookResultCache.Settings.defaults.set("/tmp/cache-root", forKey: directoryKey)
         let one = try #require(WorkbookResultCache.cacheDirectory(
             for: URL(fileURLWithPath: "/tmp/one/Workbook.nrmd")
         ))
@@ -125,6 +125,7 @@ struct WorkbookResultCacheTests {
             await document.runAllQueries().value
 
             let reopened = NRQL_EditorDocument(text: document.text)
+            let profiles = try NerdgraphProfiles.shared.load()
             let entry = try #require(WorkbookResultCache.entries(
                 for: reopened.cells.enumerated().map {
                     .init(ordinal: $0.offset, sourceHash: WorkbookResultCache.sourceHash($0.element))
@@ -132,11 +133,11 @@ struct WorkbookResultCacheTests {
                 workbook: workbook
             )[1])
             try WorkbookResultCache.restore(entry, into: reopened.cells[1].query)
-            #expect(reopened.staleCellIds(profiles: .init()).isEmpty)
+            #expect(reopened.staleCellIds(profiles: profiles).isEmpty)
 
             var updated = reopened
             try updated.setDocumentBinding(name: "limit", value: "20")
-            #expect(updated.staleCellIds(profiles: .init()) == [updated.cells[1].id])
+            #expect(updated.staleCellIds(profiles: profiles) == [updated.cells[1].id])
         }
     }
 
@@ -189,6 +190,13 @@ struct WorkbookResultCacheTests {
             let cacheFile = try #require(try FileManager.default.contentsOfDirectory(atPath: directory.path)
                 .first(where: { $0.hasSuffix(".cache") }))
             try Data("corrupt".utf8).write(to: directory.appendingPathComponent(cacheFile))
+            guard case .unreadable = WorkbookResultCache.diagnostic(
+                for: .init(ordinal: 1, sourceHash: WorkbookResultCache.sourceHash(cell)),
+                workbook: workbook
+            ) else {
+                Issue.record("Corrupt cache payload should be inspectable as unreadable")
+                return
+            }
             #expect(WorkbookResultCache.entries(
                 for: [.init(ordinal: 1, sourceHash: WorkbookResultCache.sourceHash(cell))],
                 workbook: workbook
@@ -344,7 +352,7 @@ struct WorkbookResultCacheTests {
         enabled: Bool,
         body: (URL, URL) async throws -> T
     ) async throws -> T {
-        let defaults = UserDefaults.standard
+        let defaults = WorkbookResultCache.Settings.defaults
         let old = (
             defaults.object(forKey: enabledKey),
             defaults.object(forKey: dedicatedKey),
@@ -369,7 +377,7 @@ struct WorkbookResultCacheTests {
     }
 
     private func restore(_ value: Any?, key: String) {
-        if let value { UserDefaults.standard.set(value, forKey: key) }
-        else { UserDefaults.standard.removeObject(forKey: key) }
+        if let value { WorkbookResultCache.Settings.defaults.set(value, forKey: key) }
+        else { WorkbookResultCache.Settings.defaults.removeObject(forKey: key) }
     }
 }

@@ -6,6 +6,20 @@
 import Foundation
 import os
 
+enum NRStatusRuntime {
+    static var appBundle: Bundle {
+        if Bundle.main.bundleURL.pathExtension == "app" { return Bundle.main }
+        var url = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        while !url.path.isEmpty {
+            if url.pathExtension == "app", let bundle = Bundle(url: url) { return bundle }
+            let parent = url.deletingLastPathComponent()
+            guard parent != url else { break }
+            url = parent
+        }
+        return Bundle.main
+    }
+}
+
 /// A resolved connection. Documents store profile names, never this value.
 struct NerdgraphConfig: Equatable, Hashable, Sendable {
     static let defaultHost = "api.newrelic.com"
@@ -14,7 +28,9 @@ struct NerdgraphConfig: Equatable, Hashable, Sendable {
     static let appGroup = "EHM929N34N.net.baurhome.NR-Status"
 
     // A registered App Group supports keychain sharing even when signing prefixes differ.
-    static let keychainAccessGroup = Bundle.main.object(forInfoDictionaryKey: "NRStatusKeychainAccessGroup") as? String
+    static let keychainAccessGroup = NRStatusRuntime.appBundle.object(
+        forInfoDictionaryKey: "NRStatusKeychainAccessGroup"
+    ) as? String
 
     /// Shared with the widget extension.
     static let sharedDefaults = UserDefaults(suiteName: appGroup) ?? .standard

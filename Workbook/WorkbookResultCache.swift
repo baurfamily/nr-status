@@ -9,14 +9,44 @@ enum WorkbookResultCache {
         static let dedicatedLocationKey = "workbookResultCacheDedicated"
         static let directoryKey = "workbookResultCacheDirectory"
         static let registryKey = "workbookResultCacheDirectories"
+        static let defaults = NerdgraphConfig.sharedDefaults
+
+        fileprivate static func migrate(_ key: String) {
+            guard defaults.object(forKey: key) == nil,
+                  let value = UserDefaults.standard.object(forKey: key) else { return }
+            defaults.set(value, forKey: key)
+        }
+
+        static func migrateDefaults() {
+            [enabledKey, dedicatedLocationKey, directoryKey, registryKey].forEach(migrate)
+        }
 
         static var isEnabled: Bool {
-            UserDefaults.standard.bool(forKey: enabledKey)
+            isEnabled(migratingDefaults: true)
+        }
+
+        static func isEnabled(migratingDefaults: Bool) -> Bool {
+            if migratingDefaults { migrate(enabledKey) }
+            let source = defaults.object(forKey: enabledKey) == nil
+                ? UserDefaults.standard : defaults
+            return source.bool(forKey: enabledKey)
         }
 
         static var dedicatedDirectory: URL? {
-            guard UserDefaults.standard.bool(forKey: dedicatedLocationKey),
-                  let path = UserDefaults.standard.string(forKey: directoryKey),
+            dedicatedDirectory(migratingDefaults: true)
+        }
+
+        static func dedicatedDirectory(migratingDefaults: Bool) -> URL? {
+            if migratingDefaults {
+                migrate(dedicatedLocationKey)
+                migrate(directoryKey)
+            }
+            let locationSource = defaults.object(forKey: dedicatedLocationKey) == nil
+                ? UserDefaults.standard : defaults
+            let directorySource = defaults.object(forKey: directoryKey) == nil
+                ? UserDefaults.standard : defaults
+            guard locationSource.bool(forKey: dedicatedLocationKey),
+                  let path = directorySource.string(forKey: directoryKey),
                   !path.isEmpty else { return nil }
             return URL(fileURLWithPath: path, isDirectory: true)
         }
@@ -89,12 +119,34 @@ enum WorkbookResultCache {
         var sourceHash: String
     }
 
-    static func cacheDirectory(for workbook: URL) -> URL? {
+    enum Diagnostic: Sendable {
+        case disabled
+        case missing
+        case readable(Entry)
+        case unreadable
+    }
+
+    static func cacheDirectory(
+        for workbook: URL, migratingDefaults: Bool = true
+    ) -> URL? {
         let name = workbook.deletingPathExtension().lastPathComponent
-        if UserDefaults.standard.bool(forKey: Settings.dedicatedLocationKey) {
-            guard let root = Settings.dedicatedDirectory else { return nil }
-            let pathHash = digest(workbook.resolvingSymlinksInPath().standardizedFileURL.path).prefix(10)
-            return root.appendingPathComponent("\(name).\(pathHash).cache", isDirectory: true)
+        if migratingDefaults {
+            Settings.migrate(Settings.dedicatedLocationKey)
+            Settings.migrate(Settings.directoryKey)
+        }
+        let locationSource = Settings.defaults.object(
+            forKey: Settings.dedicatedLocationKey
+        ) == nil ? UserDefaults.standard : Settings.defaults
+        if locationSource.bool(forKey: Settings.dedicatedLocationKey) {
+            guard let root = Settings.dedicatedDirectory(
+                migratingDefaults: false
+            ) else { return nil }
+            let pathHash = digest(
+                workbook.resolvingSymlinksInPath().standardizedFileURL.path
+            ).prefix(10)
+            return root.appendingPathComponent(
+                "\(name).\(pathHash).cache", isDirectory: true
+            )
         }
         return workbook.deletingLastPathComponent()
             .appendingPathComponent(".\(name).cache", isDirectory: true)
@@ -299,6 +351,38 @@ enum WorkbookResultCache {
         return found
     }
 
+    static func diagnostic(
+        for identity: CellIdentity, workbook: URL,
+        migratingDefaults: Bool = true
+    ) -> Diagnostic {
+        guard Settings.isEnabled(migratingDefaults: migratingDefaults) else {
+            return .disabled
+        }
+        guard let directory = cacheDirectory(
+            for: workbook, migratingDefaults: migratingDefaults
+        ) else { return .missing }
+        let manifestURL = directory.appendingPathComponent("manifest.json")
+        guard FileManager.default.fileExists(atPath: manifestURL.path) else { return .missing }
+        guard let manifest = try? readManifest(at: manifestURL),
+              manifest.schemaVersion == schemaVersion,
+              manifest.workbookPath == workbook.resolvingSymlinksInPath().path
+        else { return .unreadable }
+        guard let item = manifest.entries.first(where: {
+            $0.ordinal == identity.ordinal && $0.sourceHash == identity.sourceHash
+        }) else { return .missing }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let file = directory.appendingPathComponent(item.fileName)
+        guard let data = try? Data(contentsOf: file),
+              digest(data) == item.checksum,
+              let entry = try? decoder.decode(Entry.self, from: data),
+              entry.schemaVersion == schemaVersion,
+              entry.sourceHash == identity.sourceHash,
+              entry.ordinal == identity.ordinal
+        else { return .unreadable }
+        return .readable(entry)
+    }
+
     @MainActor static func restore(_ entry: Entry, into query: NrqlQuery) throws {
         let cacheIsStale = entry.sqlSourceFiles?.contains(where: { !$0.isCurrent }) == true
             || query.readsDocumentConfig && entry.documentConfig == nil
@@ -396,21 +480,24 @@ enum WorkbookResultCache {
         guard let directory = cacheDirectory(for: workbook) else { return }
         guard FileManager.default.fileExists(atPath: directory.path) else { return }
         try FileManager.default.removeItem(at: directory)
-        var paths = Set(UserDefaults.standard.stringArray(forKey: Settings.registryKey) ?? [])
+        Settings.migrate(Settings.registryKey)
+        var paths = Set(Settings.defaults.stringArray(forKey: Settings.registryKey) ?? [])
         paths.remove(directory.path)
-        UserDefaults.standard.set(paths.sorted(), forKey: Settings.registryKey)
+        Settings.defaults.set(paths.sorted(), forKey: Settings.registryKey)
     }
 
     static func clearAll() throws {
-        let paths = UserDefaults.standard.stringArray(forKey: Settings.registryKey) ?? []
+        Settings.migrate(Settings.registryKey)
+        let paths = Settings.defaults.stringArray(forKey: Settings.registryKey) ?? []
         for path in paths {
             try? FileManager.default.removeItem(at: URL(fileURLWithPath: path, isDirectory: true))
         }
-        UserDefaults.standard.removeObject(forKey: Settings.registryKey)
+        Settings.defaults.removeObject(forKey: Settings.registryKey)
     }
 
     static var registeredDirectories: [URL] {
-        (UserDefaults.standard.stringArray(forKey: Settings.registryKey) ?? [])
+        Settings.migrate(Settings.registryKey)
+        return (Settings.defaults.stringArray(forKey: Settings.registryKey) ?? [])
             .map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
 
@@ -432,9 +519,10 @@ enum WorkbookResultCache {
     }
 
     private static func register(_ directory: URL) {
-        var paths = Set(UserDefaults.standard.stringArray(forKey: Settings.registryKey) ?? [])
+        Settings.migrate(Settings.registryKey)
+        var paths = Set(Settings.defaults.stringArray(forKey: Settings.registryKey) ?? [])
         paths.insert(directory.path)
-        UserDefaults.standard.set(paths.sorted(), forKey: Settings.registryKey)
+        Settings.defaults.set(paths.sorted(), forKey: Settings.registryKey)
     }
 
     private static func removeOrphans(in directory: URL, manifest: Manifest) {

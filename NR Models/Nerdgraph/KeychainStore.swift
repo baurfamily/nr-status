@@ -98,7 +98,7 @@ struct KeychainStore: CredentialStore {
         }
     }
 
-    func loadChecked() throws -> Credential? {
+    func loadChecked(migratingLegacy: Bool = true) throws -> Credential? {
         for var query in lookupQueries + migrationQueries {
             let migrating = query[kSecAttrAccessGroup as String] as? String == legacyAccessGroup
                 && legacyAccessGroup != accessGroup
@@ -119,7 +119,7 @@ struct KeychainStore: CredentialStore {
                 throw StoreError(status: errSecDecode)
             }
             let credential = Credential(host: host, apiKey: apiKey)
-            if migrating { try saveChecked(credential) }
+            if migrating && migratingLegacy { try saveChecked(credential) }
             return credential
         }
         return nil

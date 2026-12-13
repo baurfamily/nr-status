@@ -35,6 +35,7 @@ and open a workbook. For a no-setup tour of the charts, open
 | Configure cells and charts in the UI | [Configuration controls](docs/ConfiguringCells.md) |
 | Put a workbook cell on my desktop | [Publishing widgets](docs/PublishingWidgets.md) |
 | Write or edit a workbook as text | [File format](docs/FileFormat.md) |
+| Inspect and run workbooks from a shell | [Command line](docs/CLI.md) |
 | Look up a cell type | [Cell reference](docs/README.md#cell-reference) |
 | Pass data between cells | [Variables and bindings](docs/VariablesAndBindings.md) |
 | Look up chart settings | [Chart configuration](docs/ChartConfiguration.md) |

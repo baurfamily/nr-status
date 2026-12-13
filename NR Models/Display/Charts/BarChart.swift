@@ -31,6 +31,11 @@ struct BarChart: View {
         var field: String
     }
 
+    struct HorizontalRow: Identifiable {
+        let id: String
+        let items: [HoverItem]
+    }
+
     var config: ChartConfiguration
     var categoryAxisVisible = true
     var legendVisibility: Visibility = .automatic
@@ -161,6 +166,15 @@ struct BarChart: View {
         return values.filter { seen.insert($0).inserted }
     }
 
+    var horizontalRows: [HorizontalRow] {
+        categoryAxisValues.map { category in
+            HorizontalRow(
+                id: category,
+                items: hoverItems.filter { $0.category == category }
+            )
+        }
+    }
+
     static func wrappedAxisLabel(_ value: String) -> String {
         value.reduce(into: "") { result, character in
             result.append(character)
@@ -250,13 +264,6 @@ struct BarChart: View {
                             )
                         bar
                             .foregroundStyle(by: .value(Text(verbatim: facet), facet))
-                            .annotation(position: isHorizontal ? .top : .automatic) {
-                                if isHorizontal {
-                                    Text(Self.wrappedAxisLabel(facet))
-                                        .font(.caption2)
-                                        .lineLimit(2)
-                                }
-                            }
                     } else if resultContainer.isMultiFaceted, let facets = datum.facets, facets.count >= 2 {
                         let bar = isHorizontal
                             ? BarMark(
@@ -269,28 +276,115 @@ struct BarChart: View {
                             )
                         bar
                             .foregroundStyle(by: .value("Facet", facets[0]))
-                            .annotation(position: isHorizontal ? .top : .automatic) {
-                                if isHorizontal {
-                                    Text(Self.wrappedAxisLabel(facets[1]))
-                                        .font(.caption2)
-                                        .lineLimit(2)
-                                }
-                            }
                     }
                 }
             }
         }
         .chartLegend(effectiveLegendVisibility)
         .chartYAxis(isHorizontal ? .hidden : .automatic)
-        .chartXAxis(isHorizontal ? .automatic : .automatic)
+        .chartXAxis(.automatic)
         .modifier(BarFacetLabelModifier(
             label: generalFacetLabel,
             isHorizontal: isHorizontal
         ))
     }
 
+    private var horizontalBarChart: some View {
+        let values = horizontalRows.flatMap(\.items).map(\.value)
+        let domainMin = min(0, values.min() ?? 0)
+        let domainMax = max(0, values.max() ?? 0)
+        let domainRange = domainMax - domainMin
+        let range = domainRange == 0 ? 1 : domainRange
+        let zeroPosition = (0 - domainMin) / range
+        let palette: [Color] = [
+            .blue, .green, .orange, .purple, .red,
+            .cyan, .yellow, .indigo, .mint, .brown
+        ]
+
+        return VStack(alignment: .leading, spacing: 8) {
+            if let label = generalFacetLabel {
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array(horizontalRows.enumerated()), id: \.element.id) { rowIndex, row in
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(Self.wrappedAxisLabel(row.id))
+                                .font(.body)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            ForEach(row.items) { item in
+                                GeometryReader { geometry in
+                                    let start = min(zeroPosition, zeroPosition + item.value / range)
+                                    let width = abs(item.value / range)
+                                    ZStack(alignment: .leading) {
+                                        RoundedRectangle(cornerRadius: 3)
+                                            .fill(.quaternary)
+                                        RoundedRectangle(cornerRadius: 3)
+                                            .fill(palette[rowIndex % palette.count])
+                                            .frame(width: geometry.size.width * width)
+                                            .offset(x: geometry.size.width * start)
+                                    }
+                                    .contentShape(Rectangle())
+                                    .overlay(alignment: .leading) {
+                                        if hoverItem?.id == item.id {
+                                            Text(Self.exactValue(item.value))
+                                                .font(.caption)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 3)
+                                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+                                                .offset(x: max(0, min(
+                                                    geometry.size.width - 52,
+                                                    geometry.size.width * start + 4
+                                                )))
+                                        }
+                                    }
+                                    .onContinuousHover { phase in
+                                        switch phase {
+                                        case .active:
+                                            hoverItem = item
+                                        case .ended:
+                                            hoverItem = nil
+                                        }
+                                    }
+                                }
+                                .frame(height: 14)
+                            }
+                        }
+                    }
+                }
+            }
+
+            HStack {
+                Text(Self.exactValue(domainMin))
+                Spacer()
+                if domainMin < 0, domainMax > 0 {
+                    Text("0")
+                    Spacer()
+                }
+                Text(Self.exactValue(domainMax))
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
     var body: some View {
-    let overlaid = chart
+        if isHorizontal, !horizontalRows.isEmpty {
+            horizontalBarChart
+        } else {
+            standardChart
+        }
+    }
+
+    @ViewBuilder
+    private var standardChart: some View {
+        let overlaid = chart
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 ZStack(alignment: .topLeading) {
@@ -325,10 +419,10 @@ struct BarChart: View {
                 }
         }
 
-        if isHorizontal || categoryAxisValues.isEmpty {
-        overlaid
+        if categoryAxisValues.isEmpty {
+            overlaid
         } else {
-        overlaid.chartXAxis {
+            overlaid.chartXAxis {
                 AxisMarks(values: categoryAxisValues) { value in
                     AxisGridLine()
                     AxisTick()

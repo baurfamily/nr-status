@@ -47,6 +47,24 @@ struct NrdbTests {
         #expect(!config.bar.isHorizontal)
     }
 
+    @Test func horizontalBarRowsKeepLongCategoriesAndValuesTogether() throws {
+        let config = ChartConfiguration(resultContainer: try container(results: """
+            [
+                {"facet":"short","count":3},
+                {"facet":"Controller/Middleware/Rack/ActionDispatch::RoutingError/call","count":12},
+                {"facet":"other","count":-2}
+            ]
+            """))
+
+        let rows = BarChart(config: config).horizontalRows
+        #expect(rows.map(\.id) == [
+            "short",
+            "Controller/Middleware/Rack/ActionDispatch::RoutingError/call",
+            "other"
+        ])
+        #expect(rows.map { $0.items.map(\.value) } == [[3], [12], [-2]])
+    }
+
     @Test(arguments: [
         #"[{"beginTimeSeconds":100,"endTimeSeconds":160,"facet":"API","count":10}]"#,
         #"[{"facet":["API","200"],"count":10},{"facet":["Web","200"],"count":20}]"#

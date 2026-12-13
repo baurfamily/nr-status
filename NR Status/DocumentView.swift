@@ -1114,7 +1114,6 @@ struct CellView: View {
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
-            .onHover { if $0 { showsCacheStatus = true } }
             .popover(isPresented: $showsCacheStatus) {
                 VStack(alignment: .leading, spacing: 10) {
                     if cell.query.resultIsCached, let loadedAt = cell.query.loadedAt {

@@ -75,6 +75,8 @@ import CryptoKit
     private(set) var bindingResults: [BindingResult] = []
     private(set) var failedBindingResponse: JSONValue?
     private(set) var printedOutput: [String]?
+    private(set) var lastExecutionError: String?
+    private(set) var lastExecutionErrorAt: Date?
     
     // the query as last sent, with `{{ }}` expressions replaced; nil before a run
     private(set) var executedNrql: String?
@@ -185,7 +187,7 @@ import CryptoKit
     
     var errorMessage: String? {
         if case .failed(let message) = state { return message }
-        return nil
+        return lastExecutionError
     }
     
     var id: String { hash(nrql: self.nrql) }
@@ -252,6 +254,8 @@ import CryptoKit
         setState(.running)
         setRunStage(initialRunStage)
         setExecuted(nil)
+        lastExecutionError = nil
+        lastExecutionErrorAt = nil
         loadedBindings = nil
         executedBindings = nil
         
@@ -435,12 +439,15 @@ import CryptoKit
         loadedBindings = nil
         executedBindings = nil
         setExecuted(nil)
+        lastExecutionError = nil
+        lastExecutionErrorAt = nil
     }
     
     @MainActor func setState(
         _ newState: State, connection: NrqlConnection.Snapshot? = nil, documentConfig: NrqlConnection? = nil,
         bindings: [LuaRuntime.PriorResult]? = nil, bindingResults: [BindingResult] = [], response: JSONValue? = nil,
-        printedOutput: [String]? = nil, cachedAt: Date? = nil, cacheIsStale: Bool = false
+        printedOutput: [String]? = nil, cachedAt: Date? = nil, cacheIsStale: Bool = false,
+        executionError: String? = nil, executionErrorAt: Date? = nil
     ) {
         self.bindingResults = bindingResults
         failedBindingResponse = response
@@ -453,6 +460,8 @@ import CryptoKit
             loadedConnection = connection
             loadedDocumentConfig = documentConfig
             loadedBindings = bindings
+            lastExecutionError = executionError
+            lastExecutionErrorAt = executionErrorAt
         default:
             loadedBindings = nil
             if case .running = newState {
@@ -461,6 +470,12 @@ import CryptoKit
                 resultCacheIsStale = false
                 cacheError = nil
                 resultExportError = nil
+                lastExecutionError = nil
+                lastExecutionErrorAt = nil
+            }
+            if case .failed(let message) = newState {
+                lastExecutionError = message
+                lastExecutionErrorAt = executionErrorAt ?? Date()
             }
         }
         state = newState

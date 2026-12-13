@@ -22,9 +22,10 @@ struct AIAssistTests {
             """)
         let cell = document.cells[1]
         cell.query.text = cell.storedText(forEditorText: "return { rows = { { requests = 1 } } }")
+        let executionErrorAt = Date(timeIntervalSince1970: 1_700_000_000)
         cell.query.setState(.loaded(try JSONDecoder().decode(NrdbResultContainer.self, from: Data(
             #"{"nrql":"","results":[{"cachedPrivateValue":1234}],"metadata":{}}"#.utf8
-        ))))
+        ))), executionError: "Query timed out after 30 seconds", executionErrorAt: executionErrorAt)
         let prompt = AIAssist.prompt(
             request: "Chart the request count", document: document, target: .init(cellID: cell.id)
         )
@@ -38,6 +39,9 @@ struct AIAssistTests {
         #expect(prompt.contains("Chart the request count"))
         #expect(prompt.contains("Valid output replaces the target automatically"))
         #expect(!prompt.contains("cachedPrivateValue"))
+        #expect(prompt.contains("<execution-diagnostics>"))
+        #expect(prompt.contains("Query timed out after 30 seconds"))
+        #expect(prompt.contains("Cell 2 (lua)"))
     }
 
     @Test func mixedResponseInsertsEditableCellsWithoutReplacingOrRunning() throws {

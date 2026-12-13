@@ -224,7 +224,9 @@ struct NRQL_EditorDocument: FileDocument {
         }
     }
 
-    private func cacheEntry(for cell: NrqlCell, ordinal: Int) async {
+    @MainActor private static func cacheEntry(
+        for cell: NrqlCell, ordinal: Int, sourceURL: URL?
+    ) async {
         guard let sourceURL,
               let entry = WorkbookResultCache.snapshot(for: cell, ordinal: ordinal) else { return }
         let cacheError = await Task.detached {
@@ -585,7 +587,9 @@ struct NRQL_EditorDocument: FileDocument {
                     )
                     let ordinal = all.filter(\.isRunnable).firstIndex(where: { $0.id == cell.id })
                         .map { $0 + 1 }
-                    if let ordinal { await cacheEntry(for: cell, ordinal: ordinal) }
+                    if let ordinal {
+                        await Self.cacheEntry(for: cell, ordinal: ordinal, sourceURL: sourceURL)
+                    }
                     guard cell.query.hasResult else { continue }
                     #if !WORKBOOK_WIDGET
                     if let plan = exportPlans.first(where: { $0.cellID == cell.id }) {
@@ -597,7 +601,9 @@ struct NRQL_EditorDocument: FileDocument {
                     cell.query.setState(.failed(error.localizedDescription))
                     let ordinal = all.filter(\.isRunnable).firstIndex(where: { $0.id == cell.id })
                         .map { $0 + 1 }
-                    if let ordinal { await cacheEntry(for: cell, ordinal: ordinal) }
+                    if let ordinal {
+                        await Self.cacheEntry(for: cell, ordinal: ordinal, sourceURL: sourceURL)
+                    }
                 }
             }
         }

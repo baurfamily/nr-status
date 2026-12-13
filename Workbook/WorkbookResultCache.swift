@@ -51,6 +51,7 @@ enum WorkbookResultCache {
         var documentConfig: NrqlConnection?
         var sqlFilePaths: [String]?
         var sqlSourceFiles: [SourceFile]?
+        var errorAt: Date? = nil
         var error: String? = nil
     }
 
@@ -176,6 +177,7 @@ enum WorkbookResultCache {
             sourceFile(for: $0, relativeTo: workbook.deletingLastPathComponent())
         }
         if case .failed(let message) = entry.state {
+            entry.errorAt = entry.executedAt
             let manifestURL = directory.appendingPathComponent("manifest.json")
             if let manifest = try? readManifest(at: manifestURL),
                let existingItem = manifest.entries.first(where: {
@@ -188,6 +190,7 @@ enum WorkbookResultCache {
                    !isFailed(preserved.state) {
                     var preserved = preserved
                     preserved.error = message
+                    preserved.errorAt = entry.executedAt
                     entry = preserved
                 } else {
                     entry.error = message
@@ -307,14 +310,16 @@ enum WorkbookResultCache {
             query.setState(
                 .loaded(container), connection: entry.connection,
                 documentConfig: entry.documentConfig,
-                cachedAt: entry.executedAt, cacheIsStale: cacheIsStale
+                cachedAt: entry.executedAt, cacheIsStale: cacheIsStale,
+                executionError: entry.error, executionErrorAt: entry.errorAt
             )
         case .sqlColumnar(let value):
             query.setState(
                 .sqlLoaded(SQLResult(value: value)),
                 connection: entry.connection, documentConfig: entry.documentConfig,
                 cachedAt: entry.executedAt,
-                cacheIsStale: cacheIsStale
+                cacheIsStale: cacheIsStale,
+                executionError: entry.error, executionErrorAt: entry.errorAt
             )
         case .json(let value, let cachedBindings):
             let bindings = cachedBindings.map {
@@ -330,17 +335,22 @@ enum WorkbookResultCache {
                 .jsonLoaded(value), connection: entry.connection,
                 documentConfig: entry.documentConfig,
                 bindings: bindings, bindingResults: inspected, cachedAt: entry.executedAt,
-                cacheIsStale: cacheIsStale
+                cacheIsStale: cacheIsStale,
+                executionError: entry.error, executionErrorAt: entry.errorAt
             )
         case .console(let output):
             query.setState(
                 .consoleLoaded, connection: entry.connection,
                 documentConfig: entry.documentConfig,
                 printedOutput: output, cachedAt: entry.executedAt,
-                cacheIsStale: cacheIsStale
+                cacheIsStale: cacheIsStale,
+                executionError: entry.error, executionErrorAt: entry.errorAt
             )
         case .failed(let message):
-            query.setState(.failed(message))
+            query.setState(
+                .failed(message),
+                executionErrorAt: entry.errorAt ?? entry.executedAt
+            )
         }
     }
 

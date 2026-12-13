@@ -268,10 +268,34 @@ struct WorkbookResultCacheTests {
                 return
             }
             #expect(entry.error == "Example query error")
+            #expect(entry.errorAt != nil)
 
             let restored = NrqlQuery(from: cell.text, kind: .lua)
             try WorkbookResultCache.restore(entry, into: restored)
             #expect(restored.resultContainer?.data.first?.numberFields["count"] == 9)
+            #expect(restored.errorMessage == "Example query error")
+            #expect(restored.lastExecutionErrorAt == entry.errorAt)
+        }
+    }
+
+    @Test @MainActor func failedRunWithoutPriorResultRestoresAsFailed() async throws {
+        try await withTemporarySettings(enabled: true) { _, workbook in
+            let cell = NrqlCell(text: "```lua\nerror('cached failure')\n```")
+            await cell.query.getData()
+            try WorkbookResultCache.store(
+                try #require(WorkbookResultCache.snapshot(for: cell, ordinal: 1)),
+                workbook: workbook
+            )
+
+            let entry = try #require(WorkbookResultCache.entries(
+                for: [.init(ordinal: 1, sourceHash: WorkbookResultCache.sourceHash(cell))],
+                workbook: workbook
+            )[1])
+            #expect(entry.error != nil)
+            let restored = NrqlQuery(from: cell.text, kind: .lua)
+            try WorkbookResultCache.restore(entry, into: restored)
+            #expect(restored.errorMessage?.contains("cached failure") == true)
+            #expect(restored.lastExecutionErrorAt == entry.errorAt)
         }
     }
 
